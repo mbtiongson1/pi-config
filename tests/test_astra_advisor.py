@@ -82,20 +82,21 @@ class TestAstraAdvisor(unittest.TestCase):
 
     def test_pi_advisor_definitions(self):
         astra_agent = REPO_ROOT / "agents/advisor-astra.md"
-        argon_agent = REPO_ROOT / "agents/advisor-argon.md"
+        carbon_agent = REPO_ROOT / "agents/advisor-carbon.md"
 
         self.assertTrue(astra_agent.exists(), "agents/advisor-astra.md must exist")
-        self.assertTrue(argon_agent.exists(), "agents/advisor-argon.md must exist")
+        self.assertTrue(carbon_agent.exists(), "agents/advisor-carbon.md must exist")
+        self.assertFalse((REPO_ROOT / "agents/advisor-argon.md").exists(), "agents/advisor-argon.md must stay retired")
 
         astra_content = astra_agent.read_text(encoding="utf-8")
-        argon_content = argon_agent.read_text(encoding="utf-8")
+        carbon_content = carbon_agent.read_text(encoding="utf-8")
 
         self.assertIn("role: advisor", astra_content)
-        self.assertIn("role: advisor", argon_content)
+        self.assertIn("role: advisor", carbon_content)
         self.assertIn(":max", astra_content, "Astra agent must explicitly set max thinking")
-        self.assertIn(":max", argon_content, "Argon agent must explicitly set max thinking")
+        self.assertIn(":max", carbon_content, "Carbon advisor must explicitly set max thinking")
 
-        for content in [astra_content, argon_content]:
+        for content in [astra_content, carbon_content]:
             self.assertIn("## Decision", content)
             self.assertIn("## Reasoning", content)
             self.assertIn("## Risks", content)

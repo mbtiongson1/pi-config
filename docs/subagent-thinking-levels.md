@@ -56,12 +56,12 @@ Subagents are visible directly in the Pi statusline without requiring repeated `
 
 ### Compact Status Format
 ```
-worker-hydrogen-high · Gemini 4 Hydrogen · high · running · 2m14s
+worker-hydrogen · Gemini 4 Hydrogen · high · running · 2m14s
 ```
 
 When multiple tasks run concurrently:
 ```
-worker-hydrogen-high · Gemini 4 Hydrogen · high · running · 2m14s (+1 more)
+worker-hydrogen · Gemini 4 Hydrogen · high · running · 2m14s (+1 more)
 ```
 
 ### State Distinctions
@@ -88,12 +88,13 @@ Agent definitions live in `~/.pi/agent/agents/<name>.md`. Frontmatter controls t
 
 ```markdown
 ---
-name: worker-hydrogen-high
-description: High-effort Gemini 4 Hydrogen subagent, isolated context
-model: antigravity/gemini-4-hydrogen:high
+name: worker-hydrogen
+description: Flexible general-purpose worker powered by Gemini 4 Hydrogen
+model: antigravity/gemini-4-hydrogen
 role: worker
-profile: general
-tools: read, edit, write, bash
+thinking: medium
+fallback_models: []
+max_retries: 0
 ---
 ```
 

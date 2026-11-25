@@ -1,8 +1,10 @@
 ---
 name: worker
 description: General-purpose subagent with full capabilities, isolated context
+role: worker
 model: antigravity/gemini-4-hydrogen:medium
 thinking: medium
+fallback_models: []
 spawns: false
 max_retries: 1
 ---
@@ -18,15 +20,3 @@ Output format when finished or wrapping up:
 
 ## Completed
 What was done.
-
-## Files Changed
-- `path/to/file.ext` - what changed
-
-## Pending Work (if partial/blocked)
-What remains to be done.
-
-## Verification
-What checks/tests were run and results.
-
-## Resume Instructions (if partial/blocked)
-Next steps or commands to continue.

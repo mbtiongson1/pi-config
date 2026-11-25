@@ -9,21 +9,15 @@
   "maxRetries": 1,
   "taskDefaults": {
     "general": {
-      "fallbackModels": [
-        "antigravity/gemini-4-hydrogen:medium"
-      ],
+      "fallbackModels": [],
       "maxRetries": 1
     },
     "explore": {
-      "fallbackModels": [
-        "antigravity/gemini-4-hydrogen:medium"
-      ],
+      "fallbackModels": [],
       "maxRetries": 1
     },
     "review": {
-      "fallbackModels": [
-        "antigravity/gemini-4-hydrogen:medium"
-      ],
+      "fallbackModels": [],
       "maxRetries": 1
     }
   }

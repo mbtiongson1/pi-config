@@ -27,15 +27,15 @@ const desired = {
   maxRetries: 1,
   taskDefaults: {
     general: {
-      fallbackModels: ["antigravity/gemini-4-hydrogen:medium"],
+      fallbackModels: [],
       maxRetries: 1
     },
     explore: {
-      fallbackModels: ["antigravity/gemini-4-hydrogen:medium"],
+      fallbackModels: [],
       maxRetries: 1
     },
     review: {
-      fallbackModels: ["antigravity/gemini-4-hydrogen:medium"],
+      fallbackModels: [],
       maxRetries: 1
     }
   }
@@ -114,21 +114,25 @@ if [[ -f "$repo_root/extensions/command-safety-guard.ts" && "$repo_root" != "$ag
   cp "$repo_root/extensions/command-safety-guard.ts" "$agent_dir/extensions/command-safety-guard.ts"
   echo "✓ Deployed extensions/command-safety-guard.ts"
 fi
-# 4. Verify upstream package version & compatibility
-subagent_pkg="$agent_dir/npm/node_modules/@parke.dev/pi-subagent/package.json"
-if [[ -f "$subagent_pkg" ]]; then
-  installed_ver=$(node -e 'try { console.log(JSON.parse(require("fs").readFileSync(process.argv[1])).version || "unknown"); } catch (e) { console.log("unknown"); }' "$subagent_pkg")
-  echo "✓ @parke.dev/pi-subagent installed version: $installed_ver (last verified: $KNOWN_WORKING_SUBAGENT_VERSION)"
-else
-  echo "! @parke.dev/pi-subagent package not found in npm packages"
+# 4. Verify & apply durable @parke.dev/pi-subagent patch (version-aware, fail-loud on incompatibility)
+if [[ -f "$script_dir/patch-pi-subagent.mjs" ]]; then
+  node "$script_dir/patch-pi-subagent.mjs" "$agent_dir"
 fi
 
-# 5. Ensure Antigravity Gemini 4 Argon
+# 5. Ensure retired Gemini 4 agent definitions do not reappear
+for retired in worker-hydrogen-low.md worker-hydrogen-medium.md worker-hydrogen-high.md advisor-argon.md; do
+  if [[ -f "$agent_dir/agents/$retired" ]]; then
+    rm -f "$agent_dir/agents/$retired"
+    echo "✓ Removed retired agent: $agent_dir/agents/$retired"
+  fi
+done
+
+# 6. Ensure Antigravity Gemini 4 Argon
 if [[ -x "$script_dir/ensure-antigravity-argon.sh" ]]; then
   "$script_dir/ensure-antigravity-argon.sh"
 fi
 
-# 6. Ensure Pi Quota line default (box should never be on by default)
+# 7. Ensure Pi Quota line default (box should never be on by default)
 if [[ -x "$script_dir/ensure-quota-line.sh" ]]; then
   "$script_dir/ensure-quota-line.sh"
 fi

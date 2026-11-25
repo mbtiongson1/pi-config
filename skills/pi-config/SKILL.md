@@ -19,10 +19,12 @@ Diff?** If an action was specified, proceed without repeating the question.
 1. `git -C "$repo" pull --ff-only origin master`. If local changes block it,
    stop rather than discarding them; a clean worktree can be used to stage a
    reviewed update.
-2. Copy managed `agents/`, `extensions/`, `prompts/`, `themes/`, and `bin/` *contents*
-   from the checkout into their peers under `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}`.
-   Use `mkdir -p "$dest/$dir"; cp -R "$repo/$dir/." "$dest/$dir/"`.
-   Do not delete other installed resources.
+2. Copy managed `agents/`, `extensions/`, `prompts/`, `themes/`, `bin/`, and `patches/` *contents*
+   from the checkout into their peers under `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}`
+   (or run `bash "$repo/bin/install-pi-config.sh"` for a manifest-backed install
+   that also prunes retired agents `worker-hydrogen-{low,medium,high}.md` and
+   `advisor-argon.md` and records a clean `--rollback` snapshot).
+   Do not delete other user-owned resources.
 3. **Mandatory, non-optional:** `bash "$repo/bin/install-pi-cost.sh"`. It
    verifies pi-config `VERSION=1.10.0` against `skills/pi-cost/SKILL.md` and
    installs/verifies the full versioned bundle in `<agent-dir>/skills/pi-cost`.
@@ -33,8 +35,11 @@ Diff?** If an action was specified, proceed without repeating the question.
    compact one-line surface (`quota line`), persisting `"quota": { "surface": "line" }`
    and patching all `quota-panel.ts` instances.
 5. **Mandatory Subagent & Codemode reliability:** `bash "$repo/bin/ensure-subagent-config.sh"`.
-   Ensures `~/.pi/subagent.json` (30m execution budget, 5m stall probe, stall kill disabled),
-   statusline allowed keys, and `subagent-monitor.ts` extension are persistently configured.
+   Ensures `~/.pi/subagent.json` (30m execution budget, 5m stall probe, stall kill disabled,
+   `fallbackModels: []`), statusline allowed keys, `subagent-monitor.ts` extension,
+   retired Gemini 4 agent pruning, and version-aware `@parke.dev/pi-subagent` patching
+   (`bin/patch-pi-subagent.mjs`) are persistently configured. Fails visibly if upstream
+   package changes invalidate a patch.
 6. **Mandatory engineering contract:** `bash "$repo/bin/install-append-system.sh"`.
    Idempotently writes the repo `APPEND_SYSTEM.md` into a marked block of
    `<agent-dir>/APPEND_SYSTEM.md`, preserving any user text outside it. Never

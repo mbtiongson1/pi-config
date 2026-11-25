@@ -1,0 +1,624 @@
+--- a/src/agents.ts
++++ b/src/agents.ts
+@@ -23,7 +23,7 @@
+  * persona; the orchestrator can still override any field per call.
+  */
+ 
+-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
++const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+ const PROFILES = ["explore", "review", "general"] as const;
+ 
+ export interface AgentDefinition {
+@@ -178,9 +178,19 @@
+     }
+   }
+ 
+-  const thinking = frontmatter.thinking && (THINKING_LEVELS as readonly string[]).includes(frontmatter.thinking)
++  const model = frontmatter.model ? stripQuotes(frontmatter.model) : undefined;
++  let thinking = frontmatter.thinking && (THINKING_LEVELS as readonly string[]).includes(frontmatter.thinking)
+     ? (frontmatter.thinking as ThinkingLevel)
+     : undefined;
++  if (!thinking && model) {
++    const colonIdx = model.lastIndexOf(":");
++    if (colonIdx > 0) {
++      const suffix = model.slice(colonIdx + 1).trim();
++      if ((THINKING_LEVELS as readonly string[]).includes(suffix)) {
++        thinking = suffix as ThinkingLevel;
++      }
++    }
++  }
+   const profile = frontmatter.profile && (PROFILES as readonly string[]).includes(frontmatter.profile)
+     ? (frontmatter.profile as TaskProfile)
+     : undefined;
+@@ -201,7 +211,7 @@
+     systemPrompt,
+     source,
+     scope,
+-    model: frontmatter.model ? stripQuotes(frontmatter.model) : undefined,
++    model,
+     thinking,
+     profile,
+     tools: frontmatter.tools ? parseList(frontmatter.tools) : undefined,
+--- a/src/config.ts
++++ b/src/config.ts
+@@ -3,7 +3,7 @@
+ import * as path from "node:path";
+ import type { TaskProfile } from "./types.js";
+ 
+-const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
++const THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
+ export type ThinkingLevel = (typeof THINKING_LEVELS)[number];
+ 
+ const WIDGET_MODES = ["background", "off"] as const;
+--- a/src/extension.ts
++++ b/src/extension.ts
+@@ -5,6 +5,7 @@
+ import type { ExtensionAPI, ExtensionContext, Theme, ToolRenderResultOptions } from "@earendil-works/pi-coding-agent";
+ import { truncateToWidth, type Component, type TUI } from "@earendil-works/pi-tui";
+ import type { Usage } from "@earendil-works/pi-ai";
++import { clampThinkingLevel } from "@earendil-works/pi-ai/compat";
+ import { Value } from "typebox/value";
+ import { defaultConfig, loadConfig, readConfigFile, type SubagentConfig } from "./config.js";
+ import {
+@@ -289,6 +290,7 @@
+     endedAt: run?.endedAt,
+     results: results.map((result: any) => ({
+       label: result.label,
++      agent: result.agent,
+       task: String(result.task ?? "").slice(0, 500),
+       state: result.state,
+       exitCode: result.exitCode,
+@@ -296,7 +298,10 @@
+       timeoutPhase: result.timeoutPhase,
+       errorMessage: result.errorMessage?.slice(0, 1_000),
+       usage: result.usage ?? emptyUsage(),
++      requestedModel: result.requestedModel,
+       model: result.model,
++      requestedThinking: result.requestedThinking,
++      resolvedThinking: result.resolvedThinking,
+       thinking: result.thinking,
+       profile: result.profile,
+       canWrite: result.canWrite,
+@@ -432,8 +437,11 @@
+     index,
+     label: task.label,
+     agent,
+-    model: task.model,
+-    thinking: task.thinking,
++    requestedModel: task.requestedModel ?? task.model,
++    model: task.resolvedModel ?? task.model,
++    requestedThinking: task.requestedThinking ?? task.thinking,
++    resolvedThinking: task.resolvedThinking ?? task.thinking,
++    thinking: task.resolvedThinking ?? task.thinking,
+     profile: task.profile,
+     access: task.canWrite ? "RW" : "RO" as const,
+     tools: task.effectiveTools,
+@@ -457,9 +465,15 @@
+       entry.budgets.maxCost !== undefined ? `max_cost=${entry.budgets.maxCost}` : undefined,
+       entry.budgets.graceTurns !== undefined ? `grace_turns=${entry.budgets.graceTurns}` : undefined,
+     ].filter(Boolean).join(" ");
++    const modelText = entry.requestedModel && entry.model && entry.requestedModel !== entry.model
++      ? `${entry.requestedModel} -> ${entry.model}`
++      : (entry.model ?? "(default)");
++    const thinkingText = entry.requestedThinking && entry.resolvedThinking && entry.requestedThinking !== entry.resolvedThinking
++      ? `${entry.requestedThinking} -> ${entry.resolvedThinking}`
++      : (entry.resolvedThinking ?? entry.requestedThinking ?? "(default)");
+     return [
+       `${entry.index + 1}. ${entry.label}${entry.agent ? ` [agent:${entry.agent}]` : ""} (${entry.profile}/${entry.access})`,
+-      `   model=${entry.model ?? "(default)"} thinking=${entry.thinking ?? "(default)"} isolation=${entry.isolation}`,
++      `   model=${modelText} thinking=${thinkingText} isolation=${entry.isolation}`,
+       `   tools=[${entry.tools.join(",")}]`,
+       `   ${budgets}`,
+       `   notes: ${entry.resolutionNotes.join(", ")}`,
+@@ -880,6 +894,21 @@
+       }
+ 
+       const model = ctx.model;
++      const resolveModelThinking = (modelRef: string | undefined, requested: TaskSpec["thinking"] | undefined) => {
++        if (!modelRef) return { model: undefined, thinking: requested };
++        const cleanRef = modelRef.replace(/:(?:off|minimal|low|medium|high|xhigh|max)$/i, "");
++        const slashIdx = cleanRef.indexOf("/");
++        const allModels = ctx.modelRegistry?.getAll?.() ?? [];
++        const matched = slashIdx > 0
++          ? allModels.find((m: any) => `${m.provider}/${m.id}`.toLowerCase() === cleanRef.toLowerCase())
++          : allModels.find((m: any) => m.id.toLowerCase() === cleanRef.toLowerCase());
++        if (!matched) return { model: cleanRef, thinking: requested };
++        const resolvedModel = `${matched.provider}/${matched.id}`;
++        const resolvedThinking = requested
++          ? (clampThinkingLevel(matched as any, requested as any) as TaskSpec["thinking"])
++          : undefined;
++        return { model: resolvedModel, thinking: resolvedThinking };
++      };
+       const validated = validateSubagentRequest(params, {
+         cwd: ctx.cwd,
+         model: model ? `${model.provider}/${model.id}` : undefined,
+@@ -894,6 +923,7 @@
+         defaultTimeoutMs: runtime.config.defaultTimeoutMs,
+         taskDefaults: runtime.config.taskDefaults,
+         agents: agentCatalog(runtime),
++        resolveModelThinking,
+       });
+       if (!validated.ok) fail(validated.error);
+ 
+@@ -1075,6 +1105,8 @@
+       }
+ 
+       const specs: TaskSpec[] = validated.tasks.map((task: ResolvedTask) => ({
++        backend: task.backend,
++        agent: task.agent,
+         task: task.task,
+         label: task.label,
+         systemPrompt: task.systemPrompt,
+@@ -1288,9 +1320,14 @@
+         endedAt: detailsValue.endedAt,
+         results: detailsValue.results.map((task: any) => ({
+           label: task.label,
++          agent: task.agent,
+           state: task.state,
+           usage: task.usage,
++          requestedModel: task.requestedModel,
+           model: task.model,
++          requestedThinking: task.requestedThinking,
++          resolvedThinking: task.resolvedThinking,
++          thinking: task.thinking,
+           stopReason: task.stopReason,
+           timeoutPhase: task.timeoutPhase,
+           errorMessage: task.errorMessage,
+--- a/src/format.ts
++++ b/src/format.ts
+@@ -13,6 +13,38 @@
+ 
+ const ACTIVE_STATES: ReadonlySet<string> = new Set(['queued', 'running']);
+ 
++const KNOWN_MODELS: Record<string, string> = {
++  "gemini-4-hydrogen": "Gemini 4 Hydrogen",
++  "gemini-4-neon": "Gemini 4 Neon",
++  "gemini-4-carbon": "Gemini 4 Carbon",
++  "gemini-4-argon": "Gemini 4 Argon",
++  "gemini-3.8-flash": "Gemini 3.8 Flash",
++  "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
++  "gemini-3.1-pro": "Gemini 3.1 Pro",
++  "claude-opus-5-5": "Claude Opus 5.5",
++  "claude-sonnet-5-5": "Claude Sonnet 5.5",
++  "claude-opus-4-6": "Claude Opus 4.6",
++  "claude-sonnet-4-6": "Claude Sonnet 4.6",
++  "gpt-6-luna": "GPT-6 Luna",
++  "gpt-6.2-sol": "GPT-6.2 Sol",
++  "gpt-6.2-astra": "GPT-6.2 Astra",
++  "gpt-5.6-terra": "GPT-5.6 Terra",
++  "gpt-5.6-sol": "GPT-5.6 Sol",
++  "gpt-5.6-luna": "GPT-5.6 Luna",
++};
++
++export function formatModelDisplay(modelStr?: string): string {
++  if (!modelStr || modelStr === "unknown" || modelStr === "") return "unknown";
++  const clean = modelStr.split(":").shift() ?? modelStr;
++  const [providerPart, modelPartRaw] = clean.includes("/") ? clean.split("/", 2) : ["", clean];
++  const modelId = modelPartRaw ?? clean;
++  const friendly = KNOWN_MODELS[modelId] || modelId.split(/[-_]/).filter(Boolean).map(w => w[0].toUpperCase() + w.slice(1)).join(" ");
++  if (providerPart) {
++    return `${providerPart}/${modelId} (${friendly})`;
++  }
++  return `${modelId} (${friendly})`;
++}
++
+ export function isActiveState(state: string | undefined): boolean {
+   return state !== undefined && ACTIVE_STATES.has(state);
+ }
+@@ -132,9 +164,14 @@
+ 
+ export interface InlineTaskView {
+   label?: string;
++  agent?: string;
+   state?: RunState;
+   usage?: Partial<UsageStats>;
++  requestedModel?: string;
+   model?: string;
++  requestedThinking?: string;
++  resolvedThinking?: string;
++  thinking?: string;
+   stopReason?: string;
+   timeoutPhase?: TimeoutPhase;
+   errorMessage?: string;
+@@ -208,19 +245,32 @@
+ /** One-line collapsed call header: `subagent <preview>`. */
+ export function renderCallLine(args: any, theme: Theme, width: number): string {
+   const title = theme.fg('toolTitle', theme.bold('subagent'));
++  let meta = '';
++  const tags: string[] = [];
++  const agentRole = args?.agent || 'subagent';
++  tags.push(theme.fg('accent', agentRole));
++  tags.push(theme.fg('dim', formatModelDisplay(args?.model)));
++  if (args?.thinking) tags.push(theme.fg('dim', `[${args.thinking}]`));
++  if (tags.length) meta = ' ' + tags.join(' · ');
++
+   let preview = '';
+   if (args?.action) {
+     preview = `${args.action}${args.id ? ` ${String(args.id).slice(0, 8)}` : ''}`;
+   } else if (Array.isArray(args?.tasks)) {
+-    const first = args.tasks[0]?.task;
+-    preview = `${args.tasks.length} parallel tasks${first ? ` — ${oneLine(String(first), 60)}` : ''}`;
++    const taskDetails = args.tasks.map((t: any, idx: number) => {
++      const aName = t.agent || `worker-${idx + 1}`;
++      const mName = formatModelDisplay(t.model);
++      const effort = t.thinking ? `[${t.thinking}]` : '';
++      return `[${[aName, mName, effort].filter(Boolean).join(' · ')}]`;
++    });
++    preview = `${args.tasks.length} parallel workers: ${taskDetails.join(', ')}`;
+   } else if (args?.resume) {
+     preview = `resume ${String(args.resume).slice(0, 8)}${args.task ? ` — ${oneLine(String(args.task))}` : ''}`;
+   } else if (args?.task) {
+     preview = oneLine(String(args.task));
+   }
+   const tag = args?.async ? ` ${theme.fg('accent', '· background')}` : '';
+-  return truncateToWidth(`${title} ${theme.fg('muted', preview)}${tag}`, width);
++  return truncateToWidth(`${title}${meta} ${theme.fg('muted', preview)}${tag}`, width);
+ }
+ 
+ function wrapLines(text: string, width: number): string[] {
+@@ -308,8 +358,14 @@
+       const glyph = stateGlyph(task.state, theme, frame);
+       const mini = statsText(usageAggregate([task]));
+       const active = isActiveState(task.state);
+-      // The state glyph already communicates the outcome; parallel rows show
+-      // just the message/preview without repeating the state word.
++      const agentRole = task.agent || task.label || 'task';
++      const modelName = formatModelDisplay(task.model);
++      const effReq = task.requestedThinking;
++      const effRes = task.resolvedThinking ?? task.thinking;
++      const effort = effRes && effRes !== 'off'
++        ? (effReq && effReq !== effRes ? `[${effReq}→${effRes}]` : `[${effRes}]`)
++        : '';
++      const stateStr = formatState(task.state ?? 'running');
+       const tail = active
+         ? pickLine(task.finalOutput, 'last')
+         : ['failed', 'lost'].includes(task.state ?? '')
+@@ -320,7 +376,13 @@
+               ? undefined
+               : pickLine(task.finalOutput, 'first');
+       const tailColor: ThemeColor = !active && ['failed', 'lost'].includes(task.state ?? '') ? 'error' : 'muted';
+-      let line = `  ${glyph} ${theme.fg('text', task.label ?? 'task')}`;
++      const taskTags = [
++        theme.fg('accent', agentRole),
++        theme.fg('dim', modelName),
++        effort ? theme.fg('dim', effort) : '',
++        theme.fg(active ? 'accent' : ['failed', 'lost', 'timeout'].includes(task.state ?? '') ? 'error' : 'success', stateStr),
++      ].filter(Boolean).join(' · ');
++      let line = `  ${glyph} ${taskTags}`;
+       if (mini) line += theme.fg('dim', ` · ${mini}`);
+       const notes = taskAnnotations(task, now);
+       if (notes.length) line += ` ${theme.fg('warning', `[${notes.join(' · ')}]`)}`;
+@@ -338,14 +400,36 @@
+     }
+   } else {
+     const task = run.results[0] ?? {};
++    const agentRole = task.agent || 'subagent';
++    const modelName = formatModelDisplay(task.model);
++    const effReq = task.requestedThinking;
++    const effRes = task.resolvedThinking ?? task.thinking;
++    const effort = effRes && effRes !== 'off'
++      ? (effReq && effReq !== effRes ? `[${effReq}→${effRes}]` : `[${effRes}]`)
++      : '';
++    const stateStr = formatState(run.state ?? task.state ?? 'completed');
+     if (running) {
+       const notes = taskAnnotations(task, now);
+       const noteText = notes.length ? ` ${theme.fg('warning', `[${notes.join(' · ')}]`)}` : '';
+-      lines.push(`${spin} ${theme.fg('dim', stats || 'starting…')}${noteText}`);
++      const singleTags = [
++        theme.fg('accent', agentRole),
++        theme.fg('dim', modelName),
++        effort ? theme.fg('dim', effort) : '',
++        stats || 'starting…',
++        theme.fg('accent', 'running'),
++      ].filter(Boolean).join(' · ');
++      lines.push(`${spin} ${singleTags}${noteText}`);
+       const activity = pickLine(task.finalOutput, 'last');
+       if (activity) lines.push(`  ${theme.fg('dim', '⎿')} ${theme.fg('muted', oneLine(activity, width))}`);
+     } else {
+-      lines.push(theme.fg('dim', stats || formatState(run.state ?? task.state ?? 'completed')));
++      const headerMeta = [
++        theme.fg('accent', agentRole),
++        theme.fg('dim', modelName),
++        effort ? theme.fg('dim', effort) : '',
++        stats || stateStr,
++        theme.fg(task.state === 'failed' ? 'error' : 'success', stateStr),
++      ].filter(Boolean).join(' · ');
++      lines.push(headerMeta);
+       const summary = terminalTaskLine(theme, task);
+       if (summary && !opts.expanded) lines.push(`  ${theme.fg('dim', '⎿')} ${theme.fg(summary.color, oneLine(summary.text, width))}`);
+       const pointers = pointerText(task, opts.expanded ?? false);
+--- a/src/orchestrator.ts
++++ b/src/orchestrator.ts
+@@ -119,7 +119,8 @@
+     }
+     if (options.signal?.aborted) {
+       const results = specs.map<TaskResult>((spec, index) => ({
+-        label: `task-${index + 1}`,
++        label: spec.label ?? `task-${index + 1}`,
++        agent: spec.agent,
+         task: spec.task,
+         state: "cancelled",
+         exitCode: 1,
+@@ -162,7 +163,12 @@
+     for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+       const model = attempt === 1 ? spec.model : (fallbacks[attempt - 2] ?? spec.model);
+       if (model) attemptedModels.push(model);
+-      const attemptSpec: TaskSpec = { ...spec, model };
++      const isFlash = (model ?? "").toLowerCase().includes("flash");
++      const attemptSpec: TaskSpec = {
++        ...spec,
++        model,
++        spawns: attempt > 1 || isFlash ? false : spec.spawns,
++      };
+       const runner = new ChildRunner(
+         semaphore,
+         options.getPiCommand ?? createGetPiCommand(),
+--- a/src/policy.ts
++++ b/src/policy.ts
+@@ -42,6 +42,10 @@
+   canWrite: boolean;
+   effectiveTools: string[];
+   resolutionNotes: string[];
++  requestedModel?: string;
++  resolvedModel?: string;
++  requestedThinking?: TaskSpec["thinking"];
++  resolvedThinking?: TaskSpec["thinking"];
+ }
+ 
+ export type ManagementMode = "status" | "wait" | "cancel" | "steer" | "diff" | "apply" | "discard";
+@@ -130,7 +134,12 @@
+   index: number,
+   parent: ParentContext,
+   defaultProfile: TaskProfile,
+-  defaults: { timeoutMs?: number; taskDefaults?: TaskDefaultsByProfile; agents?: Map<string, AgentDefinition> } = {},
++  defaults: {
++    timeoutMs?: number;
++    taskDefaults?: TaskDefaultsByProfile;
++    agents?: Map<string, AgentDefinition>;
++    resolveModelThinking?: (modelRef: string | undefined, requested: TaskSpec["thinking"] | undefined) => { model?: string; thinking?: TaskSpec["thinking"] };
++  } = {},
+ ): { task?: ResolvedTask; error?: string } {
+   if (!item.task?.trim()) return { error: `Task ${index + 1} must not be blank` };
+ 
+@@ -220,14 +229,25 @@
+     return { error: `Task ${index + 1}: ${problems.join("; ")}` };
+   }
+ 
++  const requestedModel = item.model || agent?.model || profileDefaults.model || parent.model;
++  const requestedThinking = item.thinking ?? agent?.thinking ?? profileDefaults.thinking ?? parent.thinking;
++  const normalized = defaults.resolveModelThinking?.(requestedModel, requestedThinking);
++  const resolvedModel = normalized?.model ?? requestedModel;
++  const resolvedThinking = normalized?.thinking ?? requestedThinking;
++
+   return {
+     task: {
+       backend,
+       label,
++      agent: item.agent || agent?.name || undefined,
+       task: repairDoubleEncodedText(item.task.trim()),
+       systemPrompt: systemPrompt ? repairDoubleEncodedText(systemPrompt) : systemPrompt,
+-      model: item.model || agent?.model || profileDefaults.model || parent.model,
+-      thinking: item.thinking ?? agent?.thinking ?? profileDefaults.thinking ?? parent.thinking,
++      requestedModel,
++      resolvedModel,
++      model: requestedModel,
++      requestedThinking,
++      resolvedThinking,
++      thinking: requestedThinking,
+       tools: resolved.tools,
+       profile,
+       cwd,
+@@ -252,7 +272,10 @@
+       includeWip: item.include_wip === true,
+       // Child's own future-spawn allowlist never inherits from boot env —
+       // only the named persona's frontmatter `spawns` restricts grandchildren.
+-      spawns: agent?.spawns,
++      // Flash models automatically disable subagent spawning until a non-flash model is used.
++      spawns: agent?.spawns !== undefined
++        ? agent.spawns
++        : (((item.model || agent?.model || profileDefaults.model || parent.model || "").toLowerCase().includes("flash")) ? false : undefined),
+       canWrite: resolved.canWrite,
+       effectiveTools: resolved.tools,
+       resolutionNotes: [
+@@ -352,9 +375,15 @@
+     defaultTimeoutMs?: number;
+     taskDefaults?: TaskDefaultsByProfile;
+     agents?: Map<string, AgentDefinition>;
++    resolveModelThinking?: (modelRef: string | undefined, requested: TaskSpec["thinking"] | undefined) => { model?: string; thinking?: TaskSpec["thinking"] };
+   } = {},
+ ): ValidationResult {
+-  const defaults = { timeoutMs: options.defaultTimeoutMs, taskDefaults: options.taskDefaults, agents: options.agents };
++  const defaults = {
++    timeoutMs: options.defaultTimeoutMs,
++    taskDefaults: options.taskDefaults,
++    agents: options.agents,
++    resolveModelThinking: options.resolveModelThinking,
++  };
+   const depth = parent.depth ?? parseDepth();
+   const maxDepth = options.maxDepth ?? defaultConfig.maxDepth;
+   if (depth >= maxDepth) return { ok: false, error: `Subagent nesting depth limit reached (${depth} >= ${maxDepth})` };
+--- a/src/protocol.ts
++++ b/src/protocol.ts
+@@ -4,7 +4,7 @@
+ import { addUsage, hasBilledUsage, usageFromMessage, usageFromToolResultMessage } from "./usage.js";
+ 
+ export type ProtocolUpdate =
+-  | { type: "session"; sessionId: string }
++  | { type: "session"; sessionId: string; model?: string; thinkingLevel?: string }
+   | { type: "live-text"; delta: string; liveText: string }
+   | { type: "message"; message: Message; usage: UsageStats }
+   | { type: "agent-end"; willRetry?: boolean }
+@@ -133,7 +133,17 @@
+       if (event.command === "get_state" && event.success && typeof event.data?.sessionId === "string" && event.data.sessionId) {
+         this.sessionId = event.data.sessionId;
+         this.headerSeen = true;
+-        return [{ type: "session", sessionId: this.sessionId! }];
++        const m = event.data.model;
++        const resolvedModel = typeof m === "string"
++          ? m
++          : (m && typeof m === "object" && typeof m.id === "string")
++            ? (typeof m.provider === "string" && m.provider ? `${m.provider}/${m.id}` : m.id)
++            : undefined;
++        if (resolvedModel) this.model = resolvedModel;
++        const thinkingLevel = typeof event.data.thinkingLevel === "string" && event.data.thinkingLevel
++          ? event.data.thinkingLevel
++          : undefined;
++        return [{ type: "session", sessionId: this.sessionId!, model: resolvedModel, thinkingLevel }];
+       }
+       // A rejected prompt means the child will idle forever; surface it.
+       if (event.success === false && (event.command === "prompt" || event.command === "parse")) {
+@@ -167,7 +177,13 @@
+       if (message.role === "assistant") {
+         this.assistantEndSeen = true;
+         this.usage = addUsage(this.usage, usageFromMessage(message));
+-        this.model ||= message.model;
++        const msgAny = message as any;
++        const msgModel = typeof msgAny.model === "string" && msgAny.model
++          ? (typeof msgAny.provider === "string" && msgAny.provider && !msgAny.model.includes("/")
++              ? `${msgAny.provider}/${msgAny.model}`
++              : msgAny.model)
++          : undefined;
++        if (msgModel) this.model ||= msgModel;
+         this.stopReason = message.stopReason;
+         this.errorMessage = message.errorMessage;
+         const text = this.textParts(message).join("");
+--- a/src/registry.ts
++++ b/src/registry.ts
+@@ -78,6 +78,7 @@
+ export function toPersistedResult(result: TaskResult): PersistedResult {
+   return {
+     label: result.label,
++    agent: result.agent,
+     task: result.task.slice(0, 1_000),
+     state: result.state,
+     exitCode: result.exitCode,
+@@ -149,6 +150,7 @@
+ export function toCheckpointResult(result: TaskResult): PersistedResult {
+   return {
+     label: result.label,
++    agent: result.agent,
+     task: result.task.slice(0, 200),
+     state: result.state,
+     exitCode: result.exitCode,
+@@ -332,6 +334,7 @@
+     const taskPreviews = specs.map((spec, i) => `${labels[i] || `task-${i + 1}`}: ${spec.task.slice(0, 120)}`);
+     const results: TaskResult[] = specs.map((spec, i) => ({
+       label: labels[i] || `task-${i + 1}`,
++      agent: spec.agent,
+       task: spec.task,
+       state: "queued",
+       exitCode: null,
+--- a/src/runner.ts
++++ b/src/runner.ts
+@@ -127,6 +127,7 @@
+     const startedAt = Date.now();
+     const result: TaskResult = {
+       label: spec.label ?? "subagent",
++      agent: spec.agent,
+       task: spec.task,
+       state: "queued",
+       exitCode: null,
+@@ -135,6 +136,9 @@
+       usage: emptyUsage(),
+       outputFile: spec.output,
+       outputMode: spec.outputMode,
++      requestedModel: spec.model,
++      model: spec.model,
++      requestedThinking: spec.thinking,
+       thinking: spec.thinking,
+       profile: spec.profile,
+       backend: spec.backend ?? "pi",
+@@ -394,8 +398,14 @@
+         }
+       }
+       for (const update of updates) {
+-        if (update.type === "session")
+-          progress({ sessionId: update.sessionId });
++        if (update.type === "session") {
++          const resolvedThinking = (update.thinkingLevel as TaskSpec["thinking"]) ?? result.resolvedThinking;
++          progress({
++            sessionId: update.sessionId,
++            ...(update.model ? { model: update.model } : {}),
++            ...(resolvedThinking ? { resolvedThinking, thinking: resolvedThinking } : {}),
++          });
++        }
+         if (update.type === "live-text")
+           progress({ liveText: update.liveText });
+         if (update.type === "message") {
+@@ -683,12 +693,18 @@
+         closed.signal ?? undefined,
+         stderr,
+       );
++      const resolvedThinking = result.resolvedThinking ?? finalized.resolvedThinking ?? spec.thinking;
++      const resolvedModel = finalized.model ?? result.model ?? spec.model;
+       Object.assign(result, finalized, {
+         label: result.label,
+         task: spec.task,
+         outputFile: spec.output,
+         outputMode: spec.outputMode,
+-        thinking: spec.thinking,
++        requestedModel: spec.model,
++        model: resolvedModel,
++        requestedThinking: spec.thinking,
++        resolvedThinking,
++        thinking: resolvedThinking,
+         profile: spec.profile,
+         backend: spec.backend ?? "pi",
+         canWrite: spec.canWrite,
+--- a/src/schema.ts
++++ b/src/schema.ts
+@@ -7,6 +7,7 @@
+   Type.Literal("medium"),
+   Type.Literal("high"),
+   Type.Literal("xhigh"),
++  Type.Literal("max"),
+ ]);
+ 
+ const OutputMode = Type.Union([Type.Literal("inline"), Type.Literal("file-only")]);
+--- a/src/types.ts
++++ b/src/types.ts
+@@ -44,7 +44,7 @@
+   label?: string;
+   systemPrompt?: string;
+   model?: string;
+-  thinking?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
++  thinking?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
+   tools?: string[];
+   profile: TaskProfile;
+   canWrite?: boolean;
+@@ -76,10 +76,13 @@
+   spawns?: false | "*" | string[];
+   /** JSON-Schema subset the child's final fenced json:result block must satisfy. */
+   outputSchema?: Record<string, unknown>;
++  /** Named agent or role identifier. */
++  agent?: string;
+ }
+ 
+ export interface TaskResult {
+   label: string;
++  agent?: string;
+   task: string;
+   state: RunState;
+   exitCode: number | null;
+@@ -87,7 +90,10 @@
+   messages: Message[];
+   stderr: string;
+   usage: UsageStats;
++  requestedModel?: string;
+   model?: string;
++  requestedThinking?: TaskSpec["thinking"];
++  resolvedThinking?: TaskSpec["thinking"];
+   thinking?: TaskSpec["thinking"];
+   profile?: TaskProfile;
+   /** Backend that produced this result (pi | codex | claude). */
+@@ -155,7 +161,10 @@
+     timeoutPhase?: TimeoutPhase;
+     errorMessage?: string;
+     usage: UsageStats;
++    requestedModel?: string;
+     model?: string;
++    requestedThinking?: TaskSpec["thinking"];
++    resolvedThinking?: TaskSpec["thinking"];
+     thinking?: TaskSpec["thinking"];
+     profile?: TaskProfile;
+     canWrite?: boolean;

@@ -3,6 +3,9 @@ model: antigravity/gemini-4-argon:max
 name: planner-argon
 description: Planning specialist powered by Gemini 4 Argon Max
 role: planner
+thinking: max
+fallback_models: []
+max_retries: 0
 tools: read, grep, find, ls, write
 ---
 

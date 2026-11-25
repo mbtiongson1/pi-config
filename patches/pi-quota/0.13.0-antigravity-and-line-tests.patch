@@ -1,0 +1,343 @@
+--- a/README.md
++++ b/README.md
+@@ -490,7 +490,7 @@
+ ## Tests
+ 
+ ```bash
+-node --test tests/*.test.mjs     # 258 tests, fake tokens only, no network
++node --test tests/*.test.mjs     # 261 tests, fake tokens only, no network
+ ```
+ 
+ Modules covered: `auth.json` parsing and de-duplication, the Claude Code store
+--- a/extensions/quota-panel.ts
++++ b/extensions/quota-panel.ts
+@@ -126,7 +126,7 @@
+   const id = String(model.id ?? "").toLowerCase();
+   if (provider === "anthropic" || provider === "claude" || provider === "claude-code") return "claude";
+   if (provider === "openai-codex" || provider === "codex" || provider === "openai") return "codex";
+-  if (provider === "antigravity" || provider === "google") return "antigravity";
++  if (provider === "antigravity" || provider === "google" || provider === "google-antigravity") return "antigravity";
+   if (provider === "opencode-go" || provider === "opencode") return "opencode-go";
+   if (provider === "github-copilot" || provider === "copilot") return "copilot";
+   if (provider === "openrouter") return "openrouter";
+--- a/src/providers/antigravity-oauth.js
++++ b/src/providers/antigravity-oauth.js
+@@ -36,9 +36,11 @@
+   ).toString("utf-8"),
+ };
+ 
++const AGENT_DIR = process.env.PI_CODING_AGENT_DIR || join(homedir(), ".pi", "agent");
+ const ANTIGRAVITY_OAUTH_SOURCES = [
+-  join(homedir(), ".pi", "agent", "npm", "node_modules", "pi-antigravity", "src", "auth", "oauth.ts"),
+-  join(homedir(), ".pi", "agent", "npm", "node_modules", "pi-antigravity", "dist", "auth", "oauth.js"),
++  join(AGENT_DIR, "git", "github.com", "Rahularya01", "pi-antigravity", "src", "auth", "oauth.ts"),
++  join(AGENT_DIR, "npm", "node_modules", "pi-antigravity", "src", "auth", "oauth.ts"),
++  join(AGENT_DIR, "npm", "node_modules", "pi-antigravity", "dist", "auth", "oauth.js"),
+ ];
+ 
+ /** @type {{ clientId: string, clientSecret: string } | null | undefined} */
+--- a/src/providers/antigravity.js
++++ b/src/providers/antigravity.js
+@@ -29,7 +29,7 @@
+   "https://cloudcode-pa.googleapis.com",
+ ];
+ const CLI_USER_AGENT =
+-  "antigravity/cli/1.1.13 (aidev_client; os_type=linux; arch=amd64; cl=964361259; auth_method=consumer)";
++  "antigravity/cli/1.5.5 (aidev_client; os_type=linux; arch=amd64; cl=982146307; auth_method=consumer)";
+ 
+ /**
+  * @param {unknown} value
+@@ -66,37 +66,38 @@
+ /**
+  * @param {string | undefined} identity
+  * @param {{ env?: Record<string, string | undefined>, home?: string, fetchFn?: typeof fetch }} [options]
+- * @returns {{ projectId: string | null, base: string | null }}
++ * @returns {{ projectId: string | null, base: string | null, baseCachedAt: number | null }}
+  */
+ function readCachedProjectInfo(identity, options = {}) {
+-  if (!identity) return { projectId: null, base: null };
++  if (!identity) return { projectId: null, base: null, baseCachedAt: null };
+   const cachePath = resolveProjectCachePath(options);
+-  if (!cachePath) return { projectId: null, base: null };
++  if (!cachePath) return { projectId: null, base: null, baseCachedAt: null };
+   try {
+     const st = statSync(cachePath);
+     const cached = projectInfoMemCache.get(cachePath);
+     let parsed = cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size ? cached.data : null;
+     if (!parsed) {
+       parsed = record(JSON.parse(readFileSync(cachePath, { encoding: "utf-8", flag: "r" })));
+-      if (!parsed) return { projectId: null, base: null };
++      if (!parsed) return { projectId: null, base: null, baseCachedAt: null };
+       projectInfoMemCache.set(cachePath, { mtimeMs: st.mtimeMs, size: st.size, data: parsed });
+     }
+     const raw = parsed[identity];
+-    if (typeof raw === "string") return { projectId: stringValue(raw), base: null };
++    if (typeof raw === "string") return { projectId: stringValue(raw), base: null, baseCachedAt: null };
+     const entry = record(raw);
+     return {
+       projectId: stringValue(entry?.projectId),
+       base: stringValue(entry?.base),
++      baseCachedAt: finiteNumber(entry?.baseCachedAt),
+     };
+   } catch {
+     projectInfoMemCache.delete(cachePath);
+-    return { projectId: null, base: null };
++    return { projectId: null, base: null, baseCachedAt: null };
+   }
+ }
+ 
+ /**
+  * @param {string | undefined} identity
+- * @param {{ projectId?: string | null, base?: string | null }} info
++ * @param {{ projectId?: string | null, base?: string | null, baseCachedAt?: number | null }} info
+  * @param {{ env?: Record<string, string | undefined>, home?: string, fetchFn?: typeof fetch }} [options]
+  */
+ function writeCachedProjectInfo(identity, info, options = {}) {
+@@ -119,10 +120,12 @@
+     const existing = record(current[identity]);
+     const prevProjectId = typeof current[identity] === "string" ? stringValue(current[identity]) : stringValue(existing?.projectId);
+     const prevBase = stringValue(existing?.base);
++    const prevBaseCachedAt = finiteNumber(existing?.baseCachedAt);
+     const nextProjectId = info.projectId ?? prevProjectId ?? null;
+     const nextBase = info.base ?? prevBase ?? null;
+-    if (existing && prevProjectId === nextProjectId && prevBase === nextBase) return;
+-    current[identity] = { projectId: nextProjectId, base: nextBase };
++    const nextBaseCachedAt = info.baseCachedAt ?? (info.base ? Date.now() : prevBaseCachedAt);
++    if (existing && prevProjectId === nextProjectId && prevBase === nextBase && prevBaseCachedAt === nextBaseCachedAt) return;
++    current[identity] = { projectId: nextProjectId, base: nextBase, baseCachedAt: nextBaseCachedAt };
+     tmp = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
+     writeFileSync(tmp, `${JSON.stringify(current, null, 2)}\n`, { encoding: "utf-8", mode: 0o600 });
+     renameSync(tmp, cachePath);
+@@ -268,10 +271,25 @@
+   }
+   const cachedInfo = readCachedProjectInfo(credential.identity, options);
+   let projectId = credential.projectId ?? cachedInfo.projectId;
+-  const orderedBases =
+-    cachedInfo.base && CLOUD_CODE_BASES.includes(cachedInfo.base)
+-      ? [cachedInfo.base, ...CLOUD_CODE_BASES.filter((b) => b !== cachedInfo.base)]
+-      : CLOUD_CODE_BASES;
++  // Never permanently pin a fallback host over daily-cloudcode-pa: prod
++  // cloudcode-pa answers 200 with untracked 100% placeholder buckets. Only
++  // honor a non-primary cached base for a brief 10-minute cooldown window.
++  const FALLBACK_BASE_TTL_MS = 10 * 60_000;
++  const useCachedBase =
++    cachedInfo.base &&
++    CLOUD_CODE_BASES.includes(cachedInfo.base) &&
++    (cachedInfo.base === CLOUD_CODE_BASES[0] ||
++      (cachedInfo.baseCachedAt !== null && now >= cachedInfo.baseCachedAt && now - cachedInfo.baseCachedAt < FALLBACK_BASE_TTL_MS));
++  const orderedBases = useCachedBase
++    ? [cachedInfo.base, ...CLOUD_CODE_BASES.filter((b) => b !== cachedInfo.base)]
++    : CLOUD_CODE_BASES;
++  const effectiveBaseCachedAt = (cloudBase) =>
++    cloudBase !== CLOUD_CODE_BASES[0] &&
++    useCachedBase &&
++    cachedInfo.base === cloudBase &&
++    cachedInfo.baseCachedAt !== null
++      ? cachedInfo.baseCachedAt
++      : now;
+ 
+   /** @type {string | null} */
+   let lastError = null;
+@@ -281,7 +299,7 @@
+     if (!projectId && account.access) {
+       projectId = await resolveProjectId(account.access, cloudBase, fetchFn, options.timeoutMs);
+       if (projectId) {
+-        writeCachedProjectInfo(credential.identity, { projectId, base: cloudBase }, options);
++        writeCachedProjectInfo(credential.identity, { projectId, base: cloudBase, baseCachedAt: effectiveBaseCachedAt(cloudBase) }, options);
+       }
+     }
+     if (!projectId) {
+@@ -344,7 +362,7 @@
+       continue;
+     }
+ 
+-    writeCachedProjectInfo(credential.identity, { projectId, base: cloudBase }, options);
++    writeCachedProjectInfo(credential.identity, { projectId, base: cloudBase, baseCachedAt: effectiveBaseCachedAt(cloudBase) }, options);
+ 
+     return {
+       ...base,
+--- a/tests/extension.test.mjs
++++ b/tests/extension.test.mjs
+@@ -17,6 +17,9 @@
+ import { mergeLastGood } from "../src/sticky.js";
+ 
+ const EXTENSION = new URL("../extensions/quota-panel.ts", import.meta.url).href;
++const LINE_DEFAULT_PATCHED = readFileSync(new URL("../extensions/quota-panel.ts", import.meta.url), "utf-8").includes(
++  "boxVisible = false; // default quota line",
++);
+ const RAIL_PATCH_MODULE = fileURLToPath(new URL("../src/gentle-pi/rail-patch.js", import.meta.url));
+ process.env.XDG_CACHE_HOME = mkdtempSync(join(tmpdir(), "pi-quota-extension-cache-"));
+ // These tests must never edit the real gentle-pi package, so the default lookup is
+@@ -218,10 +221,25 @@
+ 
+   const widget = renderWidget(harness.widgets.at(-1));
+   assert.ok(Array.isArray(widget), "the quota surface must be a Pi widget: gentle-pi truncates the footer from the end");
+-  assert.equal(widget.length, 7, "the default surface is the five-row box with borders");
++  if (LINE_DEFAULT_PATCHED) {
++    assert.equal(widget.length, 1, "local pi-config line default renders the one-row line surface");
++    assert.match(plain(widget[0]), /Claude:○\s+4%/);
++    const quota = harness.commands.find((command) => command.name === "quota");
++    await quota.definition.handler("box", harness.ctx);
++    const box = renderWidget(harness.widgets.at(-1));
++    assert.equal(box.length, 7, "explicit /quota box still renders the five-row box with borders");
++  } else {
++    assert.equal(widget.length, 7, "the default surface is the five-row box with borders");
++  }
+   assert.equal(harness.statuses.at(-1), undefined, "the footer must stay untouched by default");
+ });
+ 
++test("resolveActiveFamily maps google-antigravity to antigravity", async () => {
++  const { resolveActiveFamily } = await import(EXTENSION);
++  assert.equal(resolveActiveFamily({ provider: "antigravity", id: "gemini-4-hydrogen" }), "antigravity");
++  assert.equal(resolveActiveFamily({ provider: "google-antigravity", id: "gemini-4-neon" }), "antigravity");
++});
++
+ test("the widget collapses to a single line when sidebar symbols are present and inactive", async () => {
+   const module = await import(EXTENSION);
+   const harness = makeHarness();
+@@ -447,10 +465,17 @@
+ 
+   const visible = plain(renderWidget(harness.widgets.at(-1)).join("\n"));
+   // Claude 5h is 96% left => 4% used; Antigravity's shortest window is 62% used.
+-  assert.match(visible, /Claude:\s+○\s+4%/);
+-  assert.match(visible, /Codex:\s+○\s+19%/);
+-  assert.match(visible, /Agy:\s+◕\s+62%/);
+-  assert.match(visible, /OP-Go:\s+!/);
++  if (LINE_DEFAULT_PATCHED) {
++    assert.match(visible, /Claude:○\s+4%/);
++    assert.match(visible, /Codex:○\s+19%/);
++    assert.match(visible, /Agy:◕\s+62%/);
++    assert.match(visible, /OP-Go:[!?]/);
++  } else {
++    assert.match(visible, /Claude:\s+○\s+4%/);
++    assert.match(visible, /Codex:\s+○\s+19%/);
++    assert.match(visible, /Agy:\s+◕\s+62%/);
++    assert.match(visible, /OP-Go:\s+!/);
++  }
+   assert.equal(/left/.test(visible), false, "must not report remaining");
+ });
+ 
+@@ -508,7 +533,7 @@
+     await startSession(harness);
+     const raw = String(renderWidget(harness.widgets.at(-1)).join("\n"));
+     assert.equal(/\u001b\[38;2;/.test(raw), false, "no truecolor when NO_COLOR is set");
+-    assert.match(raw, /Claude:\s+○\s+4%/);
++    assert.match(raw, LINE_DEFAULT_PATCHED ? /Claude:○\s+4%/ : /Claude:\s+○\s+4%/);
+   } finally {
+     if (previous === undefined) delete process.env.NO_COLOR;
+     else process.env.NO_COLOR = previous;
+@@ -605,7 +630,7 @@
+   assert.equal(/unavailable/.test(first), false, "no false error before the first fetch");
+ 
+   await new Promise((resolve) => setTimeout(resolve, 50));
+-  assert.match(plain(renderWidget(harness.widgets.at(-1)).join("\n")), /Claude:\s+○\s+4%/);
++  assert.match(plain(renderWidget(harness.widgets.at(-1)).join("\n")), LINE_DEFAULT_PATCHED ? /Claude:○\s+4%/ : /Claude:\s+○\s+4%/);
+ });
+ 
+ test("unconfigured providers are omitted from the editor line and summary", async () => {
+@@ -761,7 +786,7 @@
+   await startSession(harness);
+ 
+   const line = plain(renderWidget(harness.widgets.at(-1)).join("\n"));
+-  assert.match(line, /Claude:\s+○\s+4%/);
++  assert.match(line, LINE_DEFAULT_PATCHED ? /Claude:○\s+4%/ : /Claude:\s+○\s+4%/);
+   assert.equal(line.includes("Claude:!"), false);
+   const quota = harness.commands.find((command) => command.name === "quota");
+   await quota.definition.handler("", harness.ctx);
+@@ -839,7 +864,7 @@
+ 
+   const line = plain(renderWidget(harness.widgets.at(-1)).join("\n"));
+   assert.equal(/Claude Code CLI/.test(line), false, "the compact widget must stay short");
+-  assert.match(line, /Claude:\s+○\s+10%/);
++  assert.match(line, LINE_DEFAULT_PATCHED ? /Claude:○\s+10%/ : /Claude:\s+○\s+10%/);
+ 
+   const quota = harness.commands.find((command) => command.name === "quota");
+   await quota.definition.handler("", harness.ctx);
+--- a/tests/providers.test.mjs
++++ b/tests/providers.test.mjs
+@@ -483,3 +483,85 @@
+   assert.equal(loadCodeAssistCalls, 1, "second call must use cached projectId without calling loadCodeAssist");
+   assert.equal(dailyCalls, 1, "second call must prioritize the cached working cloudBase without retrying the failing daily host");
+ });
++
++test("antigravity: expired or legacy fallback cloudBase cache does not pin prod cloudcode-pa over daily", async () => {
++  const { fetchQuota } = await import("../src/providers/antigravity.js");
++  const home = mkdtempSync(join(tmpdir(), "pi-quota-agy-ttl-"));
++  const stateDir = join(home, ".local", "state", "pi-quota");
++  const { mkdirSync, writeFileSync } = await import("node:fs");
++  mkdirSync(stateDir, { recursive: true });
++  writeFileSync(
++    join(stateDir, "antigravity-projects.json"),
++    JSON.stringify({ "agy-user@example.com": { projectId: "cached-proj", base: "https://cloudcode-pa.googleapis.com" } }),
++  );
++  const calledUrls = [];
++  const fetchFn = async (url) => {
++    calledUrls.push(String(url));
++    return jsonResponse({
++      groups: [
++        {
++          displayName: "Gemini Models",
++          buckets: [{ bucketId: "gemini-5h", remainingFraction: 0.42, resetTime: "2030-01-01T05:00:00Z" }],
++        },
++      ],
++    });
++  };
++  const credential = {
++    provider: "antigravity",
++    family: "antigravity",
++    label: "Antigravity (Pi)",
++    source: "/tmp/fake",
++    identity: "agy-user@example.com",
++    access: "ya29.valid",
++    expiresAtMs: 1_800_003_600_000,
++    projectId: "cached-proj",
++    kind: "oauth",
++  };
++  const res = await fetchQuota(credential, { now: 1_800_000_000_000, fetchFn, home, env: {} });
++  assert.equal(res.ok, true);
++  assert.match(calledUrls[0], /^https:\/\/daily-cloudcode-pa\.googleapis\.com/);
++});
++
++test("antigravity: fallback cloudBase TTL does not slide on repeated polls within 10 minutes", async () => {
++  const { fetchQuota } = await import("../src/providers/antigravity.js");
++  const home = mkdtempSync(join(tmpdir(), "pi-quota-agy-fixed-ttl-"));
++  let dailyCalls = 0;
++  let dailyHealthy = false;
++  const fetchFn = async (url) => {
++    const u = String(url);
++    if (u.startsWith("https://daily-cloudcode-pa.googleapis.com")) {
++      dailyCalls += 1;
++      if (!dailyHealthy) return jsonResponse({}, { status: 503 });
++      return jsonResponse({
++        groups: [{ displayName: "Gemini Models", buckets: [{ bucketId: "gemini-5h", remainingFraction: 0.35, resetTime: "2030-01-01T05:00:00Z" }] }],
++      });
++    }
++    return jsonResponse({
++      groups: [{ displayName: "Gemini Models", buckets: [{ bucketId: "gemini-5h", remainingFraction: 1, resetTime: "2030-01-01T05:00:00Z" }] }],
++    });
++  };
++  const credential = {
++    provider: "antigravity",
++    family: "antigravity",
++    label: "Antigravity (Pi)",
++    source: "/tmp/fake",
++    identity: "agy-user@example.com",
++    access: "ya29.valid",
++    expiresAtMs: 1_800_003_600_000,
++    projectId: "cached-proj",
++    kind: "oauth",
++  };
++  const t0 = 1_800_000_000_000;
++  // Poll 1: daily fails -> falls back to prod and caches t0
++  await fetchQuota(credential, { now: t0, fetchFn, home, env: {} });
++  assert.equal(dailyCalls, 1);
++  // Repeated polls at +4m and +8m (within 10m TTL): skips daily, must NOT slide t0
++  await fetchQuota(credential, { now: t0 + 4 * 60_000, fetchFn, home, env: {} });
++  await fetchQuota(credential, { now: t0 + 8 * 60_000, fetchFn, home, env: {} });
++  assert.equal(dailyCalls, 1);
++  // Poll at +11m (> 10m from original t0, even though only +3m after last poll): must retry daily!
++  dailyHealthy = true;
++  const recovered = await fetchQuota(credential, { now: t0 + 11 * 60_000, fetchFn, home, env: {} });
++  assert.equal(dailyCalls, 2);
++  assert.equal(recovered.windows[0].remainingPercent, 35);
++});

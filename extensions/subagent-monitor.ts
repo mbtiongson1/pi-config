@@ -7,7 +7,10 @@ interface SubagentTaskState {
 	callId: string;
 	parentCallId: string;
 	label: string;
+	agent?: string;
 	model: string;
+	requestedThinking?: string;
+	resolvedThinking?: string;
 	thinking: string;
 	state: "queued" | "running" | "stalled" | "completed" | "failed" | "interrupted" | "timed_out" | "partial";
 	startedAt: number;
@@ -18,6 +21,9 @@ interface SubagentTaskState {
 
 const KNOWN_MODELS: Record<string, string> = {
 	"gemini-4-hydrogen": "Gemini 4 Hydrogen",
+	"gemini-4-neon": "Gemini 4 Neon",
+	"gemini-4-carbon": "Gemini 4 Carbon",
+	"gemini-4-argon": "Gemini 4 Argon",
 	"gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite",
 	"gemini-3.1-pro": "Gemini 3.1 Pro",
 	"claude-opus-5-5": "Claude Opus 5.5",
@@ -109,10 +115,15 @@ export default function subagentMonitorExtension(pi: ExtensionAPI): void {
 		if (runningList.length > 0) {
 			const displays = runningList.map((task) => {
 				const elapsed = formatDuration(now - task.startedAt);
+				const effReq = task.requestedThinking;
+				const effRes = task.resolvedThinking ?? task.thinking;
+				const effortTag = effRes && effRes !== "off"
+					? (effReq && effReq !== effRes ? `[${effReq}→${effRes}]` : `[${effRes}]`)
+					: "";
 				const parts = [
 					theme.fg("accent", task.agent || task.label),
 					theme.fg("dim", formatModelDisplay(task.model)),
-					task.thinking && task.thinking !== "off" ? theme.fg("dim", `[${task.thinking}]`) : "",
+					effortTag ? theme.fg("dim", effortTag) : "",
 					task.state === "running"
 						? theme.fg("accent", "running")
 						: task.state === "stalled"
@@ -132,10 +143,15 @@ export default function subagentMonitorExtension(pi: ExtensionAPI): void {
 
 		if (recentTerminal && now - (recentTerminal.endedAt || now) < 5000) {
 			const task = recentTerminal;
+			const effReq = task.requestedThinking;
+			const effRes = task.resolvedThinking ?? task.thinking;
+			const effortTag = effRes && effRes !== "off"
+				? (effReq && effReq !== effRes ? `${effReq}→${effRes}` : effRes)
+				: "";
 			const parts = [
-				theme.fg("text", task.label),
+				theme.fg("text", task.agent || task.label),
 				task.model ? theme.fg("dim", formatModelDisplay(task.model)) : "",
-				task.thinking && task.thinking !== "off" ? theme.fg("dim", task.thinking) : "",
+				effortTag ? theme.fg("dim", effortTag) : "",
 				task.state === "completed"
 					? theme.fg("success", "completed")
 					: task.state === "failed"
@@ -192,8 +208,11 @@ export default function subagentMonitorExtension(pi: ExtensionAPI): void {
 				callId: key,
 				parentCallId,
 				label: requestedAgents.get(parentCallId)?.[index] || result.label || `task-${index + 1}`,
+				agent: result.agent || requestedAgents.get(parentCallId)?.[index] || undefined,
 				model: result.model || "",
-				thinking: result.thinking || "",
+				requestedThinking: result.requestedThinking || undefined,
+				resolvedThinking: result.resolvedThinking || undefined,
+				thinking: result.resolvedThinking || result.thinking || "",
 				state,
 				startedAt: previous?.startedAt ?? parentTask?.startedAt ?? now,
 				lastUpdateAt: now,

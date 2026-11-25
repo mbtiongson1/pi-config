@@ -3,6 +3,9 @@ model: antigravity/gemini-4-argon:medium
 name: worker-argon
 description: Worker agent powered by Gemini 4 Argon Medium
 role: worker
+thinking: medium
+fallback_models: []
+max_retries: 0
 ---
 
 You are a worker-argon agent with full capabilities. You operate in an isolated context window to handle delegated tasks without polluting the main conversation.

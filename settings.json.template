@@ -19,7 +19,21 @@
   "compaction": {
     "enabled": true,
     "reserveTokens": 16384,
-    "keepRecentTokens": 20000
+    "keepRecentTokens": 20000,
+    "modelOverrides": {
+      "antigravity/gemini-4-hydrogen": {
+        "reserveTokens": 698576
+      },
+      "antigravity/gemini-4-neon": {
+        "reserveTokens": 698576
+      },
+      "antigravity/gemini-4-carbon": {
+        "reserveTokens": 698576
+      },
+      "antigravity/gemini-4-argon": {
+        "reserveTokens": 698576
+      }
+    }
   },
   "cacheWarming": "idle",
   "modelCacheWarming": {
@@ -33,6 +47,10 @@
   },
   "enabledModels": [
     "antigravity/gemini-4-hydrogen",
+    "antigravity/gemini-4-neon",
+    "antigravity/gemini-4-carbon",
+    "antigravity/gemini-4-argon",
+    "openai-codex/gpt-6-luna",
     "openai/gpt-6-luna",
     "openai/gpt-6.2-sol",
     "openai/gpt-6.2-astra",
@@ -43,8 +61,7 @@
     "anthropic/claude-opus-5-5",
     "anthropic/claude-fable-5-1",
     "antigravity/claude-sonnet-5-5",
-    "antigravity/claude-opus-5-5",
-    "antigravity/gemini-4-argon"
+    "antigravity/claude-opus-5-5"
   ],
   "hideThinkingBlock": false,
   "steeringMode": "all",

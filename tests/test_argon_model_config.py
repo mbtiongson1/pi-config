@@ -12,7 +12,6 @@ class TestArgonModelConfig(unittest.TestCase):
         argon_agents = [
             ("worker-argon.md", "antigravity/gemini-4-argon:medium"),
             ("planner-argon.md", "antigravity/gemini-4-argon:max"),
-            ("advisor-argon.md", "antigravity/gemini-4-argon:max"),
         ]
         for filename, expected_model in argon_agents:
             with self.subTest(agent=filename):
@@ -20,6 +19,7 @@ class TestArgonModelConfig(unittest.TestCase):
                 self.assertTrue(agent_file.exists(), f"Agent file missing: {agent_file}")
                 content = agent_file.read_text(encoding="utf-8")
                 self.assertIn(f"model: {expected_model}", content)
+        self.assertFalse((agents_dir / "advisor-argon.md").exists(), "advisor-argon.md must stay retired")
 
     def test_argon_model_metadata(self):
         template = REPO_ROOT / "models.json.template"

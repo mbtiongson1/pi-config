@@ -27,12 +27,18 @@ if [[ -f "$settings_file" ]]; then
     ' "$settings_file"
 fi
 
-# 2. Collect all quota-panel.ts candidates under $agent_dir
+# 2. Apply durable piQuota package patch before line-mode toggle so upstream hunks always match cleanly
+script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$script_dir/patch-pi-quota.mjs" ]]; then
+  node "$script_dir/patch-pi-quota.mjs" "$agent_dir"
+fi
+
+# 3. Collect piQuota quota-panel.ts candidates under $agent_dir (exclude backup/snapshot trees)
 panels=()
 if [[ -d "$agent_dir" ]]; then
   while IFS= read -r p; do
     [[ -n "$p" ]] && panels+=("$p")
-  done < <(find "$agent_dir" -type f -name "quota-panel.ts" 2>/dev/null || true)
+  done < <(find "$agent_dir" -type f -path "*/piQuota/extensions/quota-panel.ts" ! -path "*/backups/*" 2>/dev/null || true)
 fi
 
 known_panel="$agent_dir/git/github.com/J3fp/piQuota/extensions/quota-panel.ts"
@@ -49,7 +55,7 @@ if [[ -f "$known_panel" ]]; then
   fi
 fi
 
-# 3. Patch quota-panel.ts to guarantee compact line default and reset on session start
+# 4. Patch quota-panel.ts to guarantee compact line default and reset on session start
 for panel in "${panels[@]:-}"; do
   [[ -f "$panel" ]] || continue
   node -e '

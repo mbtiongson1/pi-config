@@ -103,6 +103,10 @@ by diffing agents, extensions, prompts, and bin.
 | `extensions/queue.ts` | `/queue` command extension for instant 0-token offline queueing, list, clear, and Wi-Fi batch downloads |
 | `bin/install-astra-advisor.sh` | Standalone installer for Astra Advisor across Pi and Codex |
 | `APPEND_SYSTEM.md` | Global engineering-discipline contract (Pi native system-prompt append) |
+| `bin/install-pi-config.sh` | Manifest-backed idempotent installer & `--rollback` tool (prunes retired agents, preserves secrets) |
+| `bin/patch-pi-subagent.mjs` | Version-aware, idempotent patcher for `@parke.dev/pi-subagent` (`patches/pi-subagent/`) |
+| `bin/patch-pi-quota.mjs` | Version-aware, idempotent patcher for `piQuota` (`patches/pi-quota/`) |
+| `patches/` | Durable unified patches applied to installed `pi-subagent` and `piQuota` packages |
 | `bin/install-append-system.sh` | Required idempotent installer for the contract on Update and Reinstall; preserves user text |
 | `bin/install-pi-cost.sh` | Required idempotent, verified install step on Update and Reinstall |
 | `VERSION` | pi-config release version (`1.10.0`) |
