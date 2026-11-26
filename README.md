@@ -78,6 +78,7 @@ by diffing agents, extensions, prompts, and bin.
 | `agents/*bunny*.md` | Bunny family (MiniMax M3.1 Flash) — scouts and workers with pinned thinking levels |
 | `extensions/` | Custom pi extensions (including `/statusline` bloat manager and last-message/cache status) |
 | `extensions/command-safety-guard.ts` | Global command execution safety guard enforcing timeout tiers (`30s` searches, `120s` bash, `180s` git, `600s` tests/Python, `1800s` authorized deploys) and blocking runaway searches |
+| [`extensions/focus.ts`](docs/focus-mode.md) | `/focus` toggles a compact, reversible transcript view (Pi 1.6.0) |
 | `extensions/masthead.ts` | Topmost Pi header showing live session title, start timestamp, and current GitHub PR |
 | `extensions/bunny-router.ts` | Registers the stable `bunny/minimax-m3.1-flash` virtual model and resolves its physical route per request |
 | `extensions/bunny-route.mjs` | Pure, testable Bunny routing core (schedule, credit gates, failure diagnostics) |
