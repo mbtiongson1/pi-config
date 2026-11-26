@@ -59,14 +59,12 @@ const PROTECTED_PATTERN =
 	/^(subagent(_.*)?|bg_.*|codemode|fusion_.*|task|agent|delegate|goal_(complete|blocked|wait))$/;
 const INTERACTIVE_PATTERN =
 	/^(ask|ask_user|ask_user_question|question|questionnaire|confirm|request_approval|approval|plan_mode.*|exit_plan_mode)$/;
-const LIST = new Set(["ls", "tree", "list_dir", "list_directory"]);
-const READ = new Set(["read", "view", "read_file", "read_many_files", "read_url_content", "fetch", "fetch_content", "web_fetch"]);
-const SEARCH_PATTERN = /^(grep|find|glob|rg|search|.*_search|search_.*|codebase_search|lsp_.*)$/;
-const EDIT = new Set([
-	"edit", "write", "multi_edit", "multiedit", "apply_patch", "replace", "create_file", "write_file",
-	"str_replace", "str_replace_editor", "str_replace_based_edit_tool", "notebook_edit",
+// Exact, unqualified Pi tool identities. Unknown and namespaced tools
+// remain native even if their names resemble built-ins.
+const ROUTINE = new Map([
+	["ls", "list"], ["read", "read"], ["grep", "search"], ["find", "search"],
+	["glob", "search"], ["edit", "edit"], ["write", "edit"], ["bash", "command"],
 ]);
-const COMMAND = new Set(["bash", "shell", "exec", "terminal", "run"]);
 
 const SHELL_LIST = new Set(["ls", "tree", "pwd"]);
 const SHELL_READ = new Set(["cat", "head", "tail", "wc", "stat", "file", "less", "bat"]);
@@ -91,18 +89,34 @@ export function classifyShellCommand(command) {
 /** @returns {"protected"|"interactive"|"list"|"read"|"search"|"edit"|"command"|"other"} */
 export function classifyTool(name, args) {
 	const bare = bareToolName(name);
-	if ((bare === "bash" || bare === "shell") && args && typeof args === "object") {
-		const kind = classifyShellCommand(args.command ?? args.cmd);
-		if (kind !== "command") return kind;
-	}
 	if (PROTECTED_PATTERN.test(bare)) return "protected";
 	if (INTERACTIVE_PATTERN.test(bare)) return "interactive";
-	if (LIST.has(bare)) return "list";
-	if (READ.has(bare)) return "read";
-	if (EDIT.has(bare)) return "edit";
-	if (COMMAND.has(bare)) return "command";
-	if (SEARCH_PATTERN.test(bare)) return "search";
-	return "other";
+	if (name === "bash" && args && typeof args === "object") {
+		return classifyShellCommand(args.command);
+	}
+	return ROUTINE.get(name) ?? "other";
+}
+
+// Pi's native guard uses isError, but some tools report access or prompt
+// state in structured details or plain text instead. Prefer false positives
+// (a visible tool row) over hiding an actionable state.
+const ATTENTION_TEXT = /\b(?:blocked|denied|rejected|unauthori[sz]ed|forbidden|not allowed|not permitted|not approved|access refused|(?:approval|confirmation|permission|authorization) (?:is |was )?(?:required|needed|pending|requested)|(?:waiting|awaiting) (?:for )?(?:approval|confirmation|input|permission)|(?:requires?|needs?) (?:your |user )?(?:approval|confirmation|authorization)|(?:please |must )approve)\b/i;
+
+function needsAttention(value) {
+	if (!value || typeof value !== "object") return false;
+	return ["blocked", "denied", "approvalRequired", "requiresApproval", "needsApproval", "pendingApproval", "requiresConfirmation", "requiresInput", "error"]
+		.some((key) => Boolean(value[key])) ||
+		["status", "state", "reason", "message"].some((key) => typeof value[key] === "string" &&
+			ATTENTION_TEXT.test(value[key].replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_-]/g, " ")));
+}
+
+function resultState(result, partial) {
+	if (result?.isError === true) return "error";
+	if (result && (needsAttention(result) || needsAttention(result.details) ||
+		!Array.isArray(result.content) || result.content.some((block) => block?.type !== "text" ||
+			typeof block.text !== "string" || ATTENTION_TEXT.test(block.text)))) return "attention";
+	if (!result || partial) return "running";
+	return result.isError === false && result.content.length ? "ok" : "attention";
 }
 
 function pathArg(args) {
@@ -127,7 +141,7 @@ export function describeTool(name, args) {
  * Item shapes (produced by the engine's describe step, or by tests):
  *   { type: "user" }
  *   { type: "assistant", hasToolCalls: boolean, streaming?: boolean }
- *   { type: "tool", name: string, args?: object, state: "running"|"ok"|"error" }
+ *   { type: "tool", name: string, args?: object, state: "running"|"ok"|"error"|"attention" }
  *   { type: "spacer" }
  *   { type: "other" }
  *
@@ -202,11 +216,11 @@ function dispositionOf(item, agentActive) {
 		case "other":
 			return "native";
 		case "assistant":
-			return item.failed ? "native" : item.hasToolCalls ? "collapse" : "response";
+			return item.preserve ? "native" : item.hasToolCalls ? "collapse" : "response";
 		case "tool": {
 			const kind = classifyTool(item.name);
 			if (kind === "protected" || kind === "interactive" || kind === "other") return "native";
-			if (item.state === "error") return "native";
+			if (item.state !== "ok" && item.state !== "running") return "native";
 			// A tool still "running" after the agent stopped is an anomaly
 			// (aborted / interrupted): keep it visible.
 			if (item.state === "running" && !agentActive) return "native";
@@ -236,6 +250,7 @@ function summarizeGroup(group, items) {
 		const kind = classifyTool(item.name, item.args);
 		if (kind === "protected" || kind === "interactive" || kind === "other") continue;
 		if (item.state === "error") failed++;
+		if (item.state === "attention") continue;
 		if (item.state === "running") current = describeTool(item.name, item.args);
 		const path = pathArg(item.args) || shellPath(item.args);
 		if (kind === "read") {
@@ -393,12 +408,14 @@ export function createFocusEngine(deps) {
 			};
 			Object.defineProperty(container, CONTAINER_RECORD, { value: record, configurable: true, enumerable: false });
 			const installed = record;
-			container.render = function focusRender(width) {
+			record.renderWrapper = function focusRender(width) {
 				const renderer = installed.renderer;
-				if (renderer) return renderer(this, width);
+				if (renderer && this.render === installed.renderWrapper && this.invalidate === installed.invalidateWrapper) {
+					return renderer(this, width);
+				}
 				return installed.originalRender.call(this, width);
 			};
-			container.invalidate = function focusInvalidate() {
+			record.invalidateWrapper = function focusInvalidate() {
 				try {
 					installed.invalidator?.();
 				} catch {
@@ -406,7 +423,10 @@ export function createFocusEngine(deps) {
 				}
 				return installed.originalInvalidate?.call(this);
 			};
+			container.render = record.renderWrapper;
+			container.invalidate = record.invalidateWrapper;
 		}
+		if (container.render !== record.renderWrapper || container.invalidate !== record.invalidateWrapper) return false;
 		record.owner = owner;
 		record.renderer = renderFocused;
 		record.invalidator = () => runtime.shadows = new WeakMap();
@@ -421,18 +441,23 @@ export function createFocusEngine(deps) {
 		if (!container) return;
 		const record = container[CONTAINER_RECORD];
 		if (!record || record.owner !== owner) return;
-		try {
+		// A later wrapper may retain a reference to ours. Disable ours before
+		// detaching anything so those references remain safe native delegates.
+		record.renderer = undefined;
+		record.invalidator = undefined;
+		record.owner = undefined;
+		const ownsRender = container.render === record.renderWrapper;
+		const ownsInvalidate = container.invalidate === record.invalidateWrapper;
+		if (ownsRender) {
 			if (record.hadOwnRender) container.render = record.originalRender;
 			else delete container.render;
+		}
+		if (ownsInvalidate) {
 			if (record.hadOwnInvalidate) container.invalidate = record.originalInvalidate;
 			else delete container.invalidate;
-			delete container[CONTAINER_RECORD];
-			// Drop the focus layout so mouse dispatch re-derives native layout.
-			container.childLines = undefined;
-		} catch {
-			record.renderer = undefined;
-			record.invalidator = undefined;
 		}
+		if (ownsRender && ownsInvalidate) delete container[CONTAINER_RECORD];
+		container.childLines = undefined;
 	}
 
 	function describe(child) {
@@ -442,7 +467,10 @@ export function createFocusEngine(deps) {
 			if (!message || !Array.isArray(message.content)) return { type: "other" };
 			return {
 				type: "assistant",
-				failed: ["length", "error", "aborted"].includes(message.stopReason),
+				preserve: ["length", "error", "aborted"].includes(message.stopReason) ||
+					message.content.some((block) => block?.type === "toolCall"
+						? ["protected", "interactive", "other"].includes(classifyTool(block.name))
+						: block?.type === "text" && ATTENTION_TEXT.test(block.text)),
 				hasToolCalls: message.content.some((block) => block?.type === "toolCall"),
 				streaming: child.isStreaming === true,
 			};
@@ -450,9 +478,7 @@ export function createFocusEngine(deps) {
 		if (child instanceof ToolExecutionComponent) {
 			const name = child.toolName;
 			if (typeof name !== "string" || !name) return { type: "other" };
-			const result = child.result;
-			const running = !result || child.isPartial === true;
-			const state = running ? "running" : result.isError === true ? "error" : "ok";
+			const state = resultState(child.result, child.isPartial === true);
 			return { type: "tool", name, args: child.args, state };
 		}
 		if (Spacer && child instanceof Spacer) return { type: "spacer" };

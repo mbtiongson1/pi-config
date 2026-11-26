@@ -53,7 +53,7 @@ test("classifyTool: categories, MCP prefixes, protected and interactive floors",
 	assert.equal(classifyTool("read"), "read");
 	assert.equal(classifyTool("ls"), "list");
 	assert.equal(classifyTool("grep"), "search");
-	assert.equal(classifyTool("google_search"), "search");
+	assert.equal(classifyTool("google_search"), "other");
 	assert.equal(classifyTool("edit"), "edit");
 	assert.equal(classifyTool("write"), "edit");
 	assert.equal(classifyTool("bash"), "command");
@@ -62,8 +62,10 @@ test("classifyTool: categories, MCP prefixes, protected and interactive floors",
 	assert.equal(classifyTool("fusion_validate"), "protected");
 	assert.equal(classifyTool("bg_delegate"), "protected");
 	assert.equal(classifyTool("ask_user_question"), "interactive");
-	assert.equal(classifyTool("mcp__github__search_code"), "search");
-	assert.equal(classifyTool("weird_tool"), "other");
+	assert.equal(classifyTool("mcp__github__search_code"), "other");
+	for (const name of ["approval_search", "search_delegates", "lsp_custom", "mcp__vendor__read", "other__bash", "weird_tool"]) {
+		assert.equal(classifyTool(name), "other", name);
+	}
 });
 
 test("read-only shell one-liners summarise like their tools", () => {
@@ -323,4 +325,42 @@ test("integration: finds the chat container inside a TUI-like tree", { skip: !ha
 	const engine = makeEngine(pi);
 	assert.equal(engine.findChatContainer(root), chat);
 	assert.equal(engine.findChatContainer({ children: [pending] }), undefined);
+});
+
+
+test("integration: release keeps later wrappers and their captured delegates callable", { skip: !havePi }, async () => {
+	const pi = await loadPi();
+	const chat = buildTranscript(pi);
+	const native = chat.render(80);
+	const engine = makeEngine(pi);
+	assert.equal(engine.adopt(chat), true);
+	const render = chat.render;
+	const invalidate = chat.invalidate;
+	const outerRender = chat.render = function (width) { return [...render.call(this, width), "other renderer"]; };
+	const outerInvalidate = chat.invalidate = function () { invalidate.call(this); };
+	assert.deepEqual(chat.render(80), [...native, "other renderer"], "Focus yields while a wrapper owns rendering");
+	engine.release();
+	assert.equal(chat.render, outerRender);
+	assert.equal(chat.invalidate, outerInvalidate);
+	chat.invalidate();
+	assert.deepEqual(chat.render(80), [...native, "other renderer"]);
+	assert.equal(engine.adopt(chat), false, "do not stack on the competing wrapper");
+});
+
+test("integration: actionable assistant text and non-error tool statuses stay visible", { skip: !havePi }, async () => {
+	const pi = await loadPi();
+	const chat = new pi.tui.Container();
+	chat.addChild(new pi.agent.UserMessageComponent("Start"));
+	for (const [name, text] of [["subagent", "Delegating the coordination work"], ["ask_user_question", "Which scope should I use?"], ["bash", "I'm blocked on access"], ["bash", "Routine narration"]]) {
+		chat.addChild(new pi.agent.AssistantMessageComponent({ role: "assistant", content: [{ type: "text", text }, { type: "toolCall", id: text, name, arguments: {} }], stopReason: "toolUse" }));
+	}
+	for (const [name, text, details] of [["bash", "Approval required to continue", {}], ["read", "STATUS_MARKER", { status: "awaiting_approval" }], ["search_delegates", "UNKNOWN_MARKER", {}], ["bash", "ROUTINE_MARKER", {}]]) {
+		const row = new pi.agent.ToolExecutionComponent(name, text, {}, {}, undefined, { requestRender() {} }, "/tmp");
+		row.updateResult({ content: [{ type: "text", text }], isError: false, details });
+		chat.addChild(row);
+	}
+	makeEngine(pi).adopt(chat);
+	const text = strip(chat.render(100)).join("\n");
+	for (const expected of ["Delegating the coordination work", "Which scope should I use?", "blocked on access", "Approval required", "STATUS_MARKER", "UNKNOWN_MARKER"]) assert.ok(text.includes(expected), expected);
+	assert.doesNotMatch(text, /ROUTINE_MARKER|Routine narration/);
 });

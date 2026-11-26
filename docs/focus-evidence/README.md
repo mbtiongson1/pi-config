@@ -19,6 +19,6 @@ The live session also exercised `Ctrl+O`, a real `scout-dsflash` subagent with i
 
 ## Regression and independent review
 
-- All 20 Focus tests passed, including six with real Pi components. The other Node test suites passed.
+- All 64 Node tests passed, including 22 Focus tests and eight Focus cases with real Pi components.
 - Full Python suite: 137 passed, 1 skipped, 4 failed. The four failures (`command_safety_guard` and `masthead`) reproduce on the unchanged base commit `d14a2a6` on this machine.
-- **Review gate blocked:** canonical `pi-reviewer`, explicitly pinned to `openai-codex/gpt-6.2-terra` High, received a provider rejection: the model is not supported with the current Codex account. No alternate model was used. Rerun independent review on an account that serves the requested model before merging.
+- Canonical `pi-reviewer`, explicitly pinned to `openai-codex/gpt-6.2-terra` High, received a provider rejection. The operator then requested the named `reviewer` subagent. Its first pass identified four issues (renderer ownership, protected narration, non-error approval states, and broad tool classification); those were fixed and regression-tested. Its second read-only pass found no remaining merge blockers. This was the configured reviewer route, not GPT-6.2 Terra.

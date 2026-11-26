@@ -7,7 +7,7 @@
 | `/focus status` | Report the requested state and whether Focus attached to the transcript. |
 | `Ctrl+O` (Pi's tool expansion binding) | Show the native transcript, including expanded tools. Press again to return to Focus if enabled. |
 
-Focus folds tool-using assistant messages and routine reads, searches, edits and shell commands into a compact activity summary. It keeps the prompt, final answer, failures, unknown tools, and important coordination such as subagent and background tasks. Native prompts and approval surfaces are untouched. Summary text does not repeat tool arguments. Focus does not change session files or model context. Normal view is the default in a new Pi process, including when opening a saved session. In-process session changes can keep the current preference; use `/focus status` to check it.
+Focus folds tool-using assistant messages and routine reads, searches, edits and shell commands into a compact activity summary. It keeps the prompt, final answer, failures, unknown tools, and important coordination such as subagent and background tasks. Native prompts and approval surfaces are untouched. Focus retains recognized blocked and approval states in messages and tool output even when the tool does not set an error flag. That detection is heuristic for unstructured text; use `Ctrl+O` to inspect any hidden details. Summary text does not repeat tool arguments. Focus does not change session files or model context. Normal view is the default in a new Pi process, including when opening a saved session. In-process session changes can keep the current preference; use `/focus status` to check it.
 
 ## Install and rollback
 
