@@ -11,7 +11,7 @@ Focus folds tool-using assistant messages and routine reads, searches, edits and
 
 ## Install and rollback
 
-The normal pi-config Update/Reinstall copies `extensions/` into the Pi agent directory. Both `focus.ts` and `focus-core.mjs` must be present together; no package or settings change is required. Restart Pi to discover the extension. The renderer is enabled only on **Pi 1.6.0**; other versions keep the native view until the hook is verified there. No additional runtime dependencies.
+The normal pi-config Update/Reinstall copies `extensions/` into the Pi agent directory. Both `focus.ts` and `focus-core.mjs` must be present together; no package or settings change is required. Restart Pi to discover the extension. The renderer is enabled on verified **Pi 1.6.0 and 1.6.1**; other versions keep the native view until the private hook is verified there. No additional runtime dependencies.
 
 Use `/focus off` to restore native rendering immediately. To uninstall, remove the two Focus files from `${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}/extensions/` and restart. A subsequent managed Update reinstalls them; use a checkout without the feature for permanent rollback. Don't enable another transcript renderer alongside Focus.
 

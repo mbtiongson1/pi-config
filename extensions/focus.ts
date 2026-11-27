@@ -14,7 +14,7 @@
  *
  * Guarantees: no model/tool/context/permission changes, no transcript entries,
  * no extra inference. The only TUI-internal hook is an instance-level `render`
- * wrapper on Pi's chat container, version-guarded (Pi 1.6.0),
+ * wrapper on Pi's chat container, guarded to verified Pi versions,
  * shape-checked, removed on `/focus off`, and fail-open on any error.
  * Default view stays normal.
  */
@@ -34,7 +34,7 @@ import {
 	isSupportedPiVersion,
 	parseFocusArgs,
 	SHARED_STATE,
-	SUPPORTED_PI_VERSION,
+	SUPPORTED_PI_VERSIONS,
 } from "./focus-core.mjs";
 
 type TuiLike = { requestRender: (force?: boolean) => void; children?: unknown[] };
@@ -139,7 +139,7 @@ export default function focusExtension(pi: ExtensionAPI): void {
 	function enable(ctx: ExtensionContext): string | undefined {
 		if (ctx.mode !== "tui") return "Focus is only available in the interactive TUI.";
 		if (!versionOk()) {
-			return `Focus supports Pi ${SUPPORTED_PI_VERSION} (found ${VERSION}); native view kept.`;
+			return `Focus supports Pi ${SUPPORTED_PI_VERSIONS.join(", ")} (found ${VERSION}); native view kept.`;
 		}
 		const problem = engine.shapeProblem();
 		if (problem) return `Focus unavailable (${problem}); native view kept.`;

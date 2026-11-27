@@ -41,8 +41,11 @@ test("parseFocusArgs: toggle/on/off/status/error", () => {
 	assert.equal(parseFocusArgs("maybe").action, "error");
 });
 
-test("version guard: exact verified Pi version", () => {
+test("version guard: only verified Pi versions", () => {
 	assert.equal(isSupportedPiVersion("1.6.0"), true);
+	assert.equal(isSupportedPiVersion("1.6.1"), true);
+	assert.equal(isSupportedPiVersion("1.6.2"), false);
+	assert.equal(isSupportedPiVersion("1.6.1-beta"), false);
 	assert.equal(isSupportedPiVersion("1.9.3-beta"), false);
 	assert.equal(isSupportedPiVersion("1.5.9"), false);
 	assert.equal(isSupportedPiVersion("2.0.0"), false);
