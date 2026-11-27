@@ -22,13 +22,8 @@
  */
 
 export const FOCUS_ENGINE_VERSION = "1.0.0";
-export const SUPPORTED_PI_VERSIONS = Object.freeze(["1.6.0", "1.6.1"]);
 export const CONTAINER_RECORD = Symbol.for("pi-config.focus.container.v1");
 export const SHARED_STATE = Symbol.for("pi-config.focus.state.v1");
-
-export function isSupportedPiVersion(value) {
-	return SUPPORTED_PI_VERSIONS.includes(value);
-}
 
 // ---------------------------------------------------------------------------
 // Command arguments

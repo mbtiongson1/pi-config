@@ -18,7 +18,6 @@ import {
 	createFocusEngine,
 	CONTAINER_RECORD,
 	describeTool,
-	isSupportedPiVersion,
 	parseFocusArgs,
 	planFocus,
 	summaryText,
@@ -41,15 +40,14 @@ test("parseFocusArgs: toggle/on/off/status/error", () => {
 	assert.equal(parseFocusArgs("maybe").action, "error");
 });
 
-test("version guard: only verified Pi versions", () => {
-	assert.equal(isSupportedPiVersion("1.6.0"), true);
-	assert.equal(isSupportedPiVersion("1.6.1"), true);
-	assert.equal(isSupportedPiVersion("1.6.2"), false);
-	assert.equal(isSupportedPiVersion("1.6.1-beta"), false);
-	assert.equal(isSupportedPiVersion("1.9.3-beta"), false);
-	assert.equal(isSupportedPiVersion("1.5.9"), false);
-	assert.equal(isSupportedPiVersion("2.0.0"), false);
-	assert.equal(isSupportedPiVersion("garbage"), false);
+test("compatibility checks reject missing private components without relying on a version", () => {
+	class Message { render() {} }
+	class Assistant extends Message { updateContent() {} }
+	const deps = { UserMessageComponent: Message, AssistantMessageComponent: Assistant, ToolExecutionComponent: Message, truncateToWidth: (text) => text };
+	assert.equal(createFocusEngine(deps).shapeProblem(), "");
+	assert.match(createFocusEngine({ ...deps, ToolExecutionComponent: undefined }).shapeProblem(), /ToolExecutionComponent unavailable/);
+	assert.match(createFocusEngine({ ...deps, AssistantMessageComponent: Message }).shapeProblem(), /updateContent missing/);
+	assert.match(createFocusEngine({ ...deps, truncateToWidth: undefined }).shapeProblem(), /truncateToWidth unavailable/);
 });
 
 test("classifyTool: categories, MCP prefixes, protected and interactive floors", () => {
@@ -147,7 +145,7 @@ test("unique files are counted once", () => {
 
 // ------------------------------------------------- integration (real Pi)
 const PI = join(homedir(), ".pi/agent/install/releases");
-const current = (() => {
+const current = process.env.FOCUS_TEST_PI_VERSION || (() => {
 	try {
 		return readFileSync(join(homedir(), ".pi/agent/install/current-version"), "utf8").trim();
 	} catch {

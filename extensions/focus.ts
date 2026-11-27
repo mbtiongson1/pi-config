@@ -14,33 +14,36 @@
  *
  * Guarantees: no model/tool/context/permission changes, no transcript entries,
  * no extra inference. The only TUI-internal hook is an instance-level `render`
- * wrapper on Pi's chat container, guarded to verified Pi versions,
- * shape-checked, removed on `/focus off`, and fail-open on any error.
+ * wrapper on Pi's chat container, shape-checked rather than version-gated,
+ * removed on `/focus off`, and fail-open on rendering errors.
  * Default view stays normal.
  */
 
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import {
-	AssistantMessageComponent,
-	keyText,
-	ToolExecutionComponent,
-	UserMessageComponent,
-	VERSION,
-} from "@earendil-works/pi-coding-agent";
-import { Spacer, truncateToWidth } from "@earendil-works/pi-tui";
+import * as Pi from "@earendil-works/pi-coding-agent";
+import * as PiTui from "@earendil-works/pi-tui";
 import {
 	createFocusEngine,
 	FOCUS_ENGINE_VERSION,
-	isSupportedPiVersion,
 	parseFocusArgs,
 	SHARED_STATE,
-	SUPPORTED_PI_VERSIONS,
 } from "./focus-core.mjs";
+
+const { AssistantMessageComponent, keyText, ToolExecutionComponent, UserMessageComponent, VERSION } = Pi;
+const { Spacer, truncateToWidth } = PiTui;
 
 type TuiLike = { requestRender: (force?: boolean) => void; children?: unknown[] };
 type SharedState = { enabled: boolean };
 
 const PROBE_WIDGET = "pi-config-focus-probe";
+
+function expandKey(): string {
+	try {
+		return keyText?.("app.tools.expand") || "ctrl+o";
+	} catch {
+		return "ctrl+o";
+	}
+}
 
 function sharedState(): SharedState {
 	const g = globalThis as unknown as Record<symbol, SharedState | undefined>;
@@ -67,13 +70,7 @@ export default function focusExtension(pi: ExtensionAPI): void {
 		state,
 		getTheme: () => lastCtx?.ui.theme,
 		isExpanded: () => lastCtx?.ui.getToolsExpanded() === true,
-		expandKey: () => {
-			try {
-				return keyText("app.tools.expand") || "ctrl+o";
-			} catch {
-				return "ctrl+o";
-			}
-		},
+		expandKey,
 		onDegrade: (reason: string) => {
 			// Called from inside a render frame: finish the frame natively, then unwind.
 			setImmediate(() => {
@@ -84,8 +81,6 @@ export default function focusExtension(pi: ExtensionAPI): void {
 			});
 		},
 	});
-
-	const versionOk = () => isSupportedPiVersion(VERSION);
 
 	function notify(message: string, level: "info" | "warning" | "error" = "info") {
 		try {
@@ -138,9 +133,6 @@ export default function focusExtension(pi: ExtensionAPI): void {
 
 	function enable(ctx: ExtensionContext): string | undefined {
 		if (ctx.mode !== "tui") return "Focus is only available in the interactive TUI.";
-		if (!versionOk()) {
-			return `Focus supports Pi ${SUPPORTED_PI_VERSIONS.join(", ")} (found ${VERSION}); native view kept.`;
-		}
 		const problem = engine.shapeProblem();
 		if (problem) return `Focus unavailable (${problem}); native view kept.`;
 		captureTui(ctx);
@@ -169,7 +161,7 @@ export default function focusExtension(pi: ExtensionAPI): void {
 		return [
 			`Focus: ${state.enabled ? "on" : "off"}`,
 			adoption,
-			`Pi ${VERSION} ${versionOk() ? "supported" : "unsupported"}`,
+			`Pi ${VERSION ?? "unknown"} · ${engine.shapeProblem() ? `incompatible: ${engine.shapeProblem()}` : "shape checks passed"}`,
 			`engine ${FOCUS_ENGINE_VERSION}`,
 			engine.degraded ? `degraded: ${engine.degraded}` : "",
 		]
@@ -209,7 +201,7 @@ export default function focusExtension(pi: ExtensionAPI): void {
 				return;
 			}
 			// Pi puts notifications in the chat. Do not split a live activity group.
-			if (!engine.agentActive) ctx.ui.notify(`Focus on — ${keyText("app.tools.expand") || "ctrl+o"} or /focus off for full detail`, "info");
+			if (!engine.agentActive) ctx.ui.notify(`Focus on — ${expandKey()} or /focus off for full detail`, "info");
 		},
 	});
 
