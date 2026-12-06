@@ -488,4 +488,9 @@ OAuth route (with `openai/gpt-5.6-terra` as verified alternative). Reviewers
 and planners expose read-only tools (`read, grep, find, ls`). Operator selections
 override agent defaults per dispatch.
 
+The Qwen personas (`worker-qwen`, `scout-qwen`) target
+`vercel-ai-gateway/alibaba/qwen4-35b-a3b` — the current lead-session model.
+`worker-qwen` defaults to medium thinking (supports low and high per dispatch);
+`scout-qwen` runs at low thinking for fast, bounded recon.
+
 For provider/model setup, see [pi.dev docs](https://pi.dev).
