@@ -64,10 +64,8 @@ for opt in ${NODE_OPTIONS:-}; do
 done
 export NODE_OPTIONS="--max-old-space-size=$pi_default_heap${cleaned_node_options:+ $cleaned_node_options}"
 
-# Ensure quota line default preference before launching Pi (box should never be on by default)
-if [ -x "$pi_agent_dir/bin/ensure-quota-line.sh" ]; then
-  "$pi_agent_dir/bin/ensure-quota-line.sh" >/dev/null 2>&1 || true
-fi
+# Quota defaults are maintained by pi-config install/update, not on every
+# launch: recursive scans and patching here delay the interactive editor.
 
 # Disable pi-background-tasks ambient Anthropic attribution for standard API keys
 if [ -z "${PI_BG_FEATURES:-}" ]; then

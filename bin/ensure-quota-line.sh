@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ensure Pi Quota defaults to the compact "quota line" surface instead of the multi-line box.
-# Called by pi-config Update, Reinstall, Sync, and the Pi launcher to guarantee persistent line-mode preference.
+# Called during pi-config maintenance to configure the persistent line-mode preference.
 # Pi quota box should never be on by default. Default is quota line.
 set -euo pipefail
 
