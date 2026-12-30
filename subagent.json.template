@@ -6,19 +6,19 @@
   "maxGlobalActive": 16,
   "maxQueuedTasks": 32,
   "graceTurns": 2,
-  "maxRetries": 1,
+  "maxRetries": 0,
   "taskDefaults": {
     "general": {
       "fallbackModels": [],
-      "maxRetries": 1
+      "maxRetries": 0
     },
     "explore": {
       "fallbackModels": [],
-      "maxRetries": 1
+      "maxRetries": 0
     },
     "review": {
       "fallbackModels": [],
-      "maxRetries": 1
+      "maxRetries": 0
     }
   }
 }

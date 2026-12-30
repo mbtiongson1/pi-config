@@ -24,19 +24,19 @@ const desired = {
   maxGlobalActive: 16,
   maxQueuedTasks: 32,
   graceTurns: 2,
-  maxRetries: 1,
+  maxRetries: 0,
   taskDefaults: {
     general: {
       fallbackModels: [],
-      maxRetries: 1
+      maxRetries: 0
     },
     explore: {
       fallbackModels: [],
-      maxRetries: 1
+      maxRetries: 0
     },
     review: {
       fallbackModels: [],
-      maxRetries: 1
+      maxRetries: 0
     }
   }
 };
@@ -114,6 +114,15 @@ if [[ -f "$repo_root/extensions/command-safety-guard.ts" && "$repo_root" != "$ag
   cp "$repo_root/extensions/command-safety-guard.ts" "$agent_dir/extensions/command-safety-guard.ts"
   echo "✓ Deployed extensions/command-safety-guard.ts"
 fi
+# 3b. Enable bounded native transient-network retry with jitter and safe persistence.
+# The settings writer preserves unrelated user settings and refuses malformed JSON.
+if [[ -f "$script_dir/configure-pi-retry.mjs" ]]; then
+  node "$script_dir/configure-pi-retry.mjs" "$agent_dir"
+fi
+if [[ -f "$script_dir/patch-pi-retry.mjs" ]]; then
+  node "$script_dir/patch-pi-retry.mjs" "$agent_dir"
+fi
+
 # 4. Verify & apply durable @parke.dev/pi-subagent patch (version-aware, fail-loud on incompatibility)
 if [[ -f "$script_dir/patch-pi-subagent.mjs" ]]; then
   node "$script_dir/patch-pi-subagent.mjs" "$agent_dir"

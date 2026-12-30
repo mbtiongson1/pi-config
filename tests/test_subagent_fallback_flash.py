@@ -15,12 +15,12 @@ class SubagentNoCrossModelFallbackTests(unittest.TestCase):
     def test_subagent_template_defaults(self):
         self.assertTrue(SUBAGENT_TEMPLATE.exists())
         data = json.loads(SUBAGENT_TEMPLATE.read_text())
-        self.assertEqual(data.get("maxRetries"), 1)
+        self.assertEqual(data.get("maxRetries"), 0)
         self.assertIn("taskDefaults", data)
         for profile in ("general", "explore", "review"):
             self.assertIn(profile, data["taskDefaults"])
             self.assertEqual(data["taskDefaults"][profile].get("fallbackModels"), [])
-            self.assertEqual(data["taskDefaults"][profile].get("maxRetries"), 1)
+            self.assertEqual(data["taskDefaults"][profile].get("maxRetries"), 0)
 
     def test_worker_agent_spawns_disabled_and_no_fallback(self):
         worker_file = AGENTS_DIR / "worker.md"
@@ -58,10 +58,14 @@ class SubagentNoCrossModelFallbackTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
 
             data = json.loads(subagent_file.read_text())
-            self.assertEqual(data.get("maxRetries"), 1)
+            self.assertEqual(data.get("maxRetries"), 0)
             self.assertIn("taskDefaults", data)
             for profile in ("general", "explore", "review"):
                 self.assertEqual(data["taskDefaults"][profile]["fallbackModels"], [])
+                self.assertEqual(data["taskDefaults"][profile]["maxRetries"], 0)
+            settings = json.loads((Path(td) / "settings.json").read_text())
+            self.assertTrue(settings["retry"]["enabled"])
+            self.assertEqual(settings["retry"]["provider"]["maxRetries"], 0)
 
 
 if __name__ == "__main__":

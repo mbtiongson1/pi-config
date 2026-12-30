@@ -70,6 +70,12 @@ by diffing agents, extensions, prompts, and bin.
 
 ---
 
+## Transient-network resilience
+
+`bin/install-pi-config.sh` (through `bin/ensure-subagent-config.sh`) enables Pi's native retry policy for recoverable network failures, adds bounded jitter to Pi 1.12.0's retry delay, and disables automatic replacement of failed subagent workers after an uncertain outcome. Settings, patch status, and rollback are documented in [`docs/pi-resilience.md`](docs/pi-resilience.md). This repairs network interruptions within a running Pi process; process-kill and device-reboot auto-resume remain outside the supported scope.
+
+---
+
 ## What's in the Repo
 
 | Path | Purpose |
@@ -106,6 +112,9 @@ by diffing agents, extensions, prompts, and bin.
 | `APPEND_SYSTEM.md` | Global engineering-discipline contract (Pi native system-prompt append) |
 | `bin/install-pi-config.sh` | Manifest-backed idempotent installer & `--rollback` tool (prunes retired agents, preserves secrets) |
 | `bin/patch-pi-subagent.mjs` | Version-aware, idempotent patcher for `@parke.dev/pi-subagent` (`patches/pi-subagent/`) |
+| `bin/configure-pi-retry.mjs` | Safely enables Pi's bounded native transient-network retry policy in `settings.json` while preserving unrelated settings |
+| `bin/patch-pi-retry.mjs` | Version- and hash-pinned Pi 1.12.0 jitter backoff patch with `--check`, `--status`, and `--revert` |
+| [`docs/pi-resilience.md`](docs/pi-resilience.md) | Pi resilience behavior, installation/rollback, and verified limits |
 | `bin/patch-pi-quota.mjs` | Version-aware, idempotent patcher for `piQuota` (`patches/pi-quota/`) |
 | `patches/` | Durable unified patches applied to installed `pi-subagent` and `piQuota` packages |
 | `bin/install-append-system.sh` | Required idempotent installer for the contract on Update and Reinstall; preserves user text |

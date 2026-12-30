@@ -17,7 +17,7 @@ The first patch targets exactly one pinned Pi 1.12.0 bundle chunk. It changes na
 
 The second patch targets exactly one pinned subagent 0.8.0 source file and **disables all automatic replacement attempts**, including for read-only profiles. This deliberately sacrifices automatic recovery after a worker process fails: arbitrary tool calls may already have had side effects, so profile labels do not prove replay is safe. It leaves same-process child Pi retries intact. Failures after retry exhaustion require reconciliation and may need user action; this is not durable worker restart.
 
-Both patchers refuse modified or unknown versions and are idempotent on their own exact patch. Pi or extension upgrades require a fresh source-level review, new pinned hashes, and a complete rerun of tests. There is no supported live-install or upgrade path yet. To roll back this experiment, stop all sandbox processes and delete or rebuild **only the sandbox directory**; never remove the live `~/.pi` directory. The experiment does not change a live configuration to roll back.
+Both patchers refuse modified or unknown versions and are idempotent on their own exact patch. Pi or extension upgrades require a fresh source-level review, new pinned hashes, and a complete rerun of tests. The repository now has a separate, installable resilience integration documented in `docs/pi-resilience.md`; the sandbox patchers remain opt-in experiments. To roll back this experiment, stop all sandbox processes and delete or rebuild **only the sandbox directory**; never remove the live `~/.pi` directory. The experiment does not change a live configuration to roll back.
 
 ## Local verification
 

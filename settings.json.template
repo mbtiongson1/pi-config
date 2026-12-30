@@ -66,6 +66,15 @@
   "hideThinkingBlock": false,
   "steeringMode": "all",
   "httpIdleTimeoutMs": 0,
+  "retry": {
+    "enabled": true,
+    "maxRetries": 12,
+    "baseDelayMs": 1000,
+    "maxAgentDelayMs": 60000,
+    "provider": {
+      "maxRetries": 0
+    }
+  },
   "markdown": {
     "mermaid": "streaming"
   },

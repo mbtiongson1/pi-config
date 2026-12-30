@@ -73,6 +73,14 @@ run_rollback() {
       patch_revert_rc=1
     fi
   fi
+  if node -e 'const m=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.exit((m.packagePatches||[]).includes("pi-retry") ? 0 : 1)' "$manifest"; then
+    if [[ -f "$repo_root/bin/patch-pi-retry.mjs" ]]; then
+      node "$repo_root/bin/patch-pi-retry.mjs" "$target_agent_dir" --revert || patch_revert_rc=1
+    else
+      echo "✗ Missing required patcher for rollback: $repo_root/bin/patch-pi-retry.mjs" >&2
+      patch_revert_rc=1
+    fi
+  fi
 
   # 2. Always remove newly created files and restore modified/removed files from snapshot
   node -e '
@@ -134,6 +142,14 @@ if [[ -f "$agent_dir/npm/node_modules/@parke.dev/pi-subagent/package.json" && -f
   fi
 fi
 
+retry_needs_patch=false
+if [[ -f "$agent_dir/install/current-version" && -f "$repo_root/bin/patch-pi-retry.mjs" ]]; then
+  retry_status="$(node "$repo_root/bin/patch-pi-retry.mjs" "$agent_dir" --status || true)"
+  if [[ "$retry_status" == "unpatched" ]]; then
+    retry_needs_patch=true
+  fi
+fi
+
 quota_needs_patch=false
 if [[ -f "$agent_dir/git/github.com/J3fp/piQuota/package.json" && -f "$repo_root/bin/patch-pi-quota.mjs" ]]; then
   quota_status="$(node "$repo_root/bin/patch-pi-quota.mjs" "$agent_dir" --status || true)"
@@ -153,6 +169,7 @@ node -e '
   const backupDir = path.resolve(process.argv[4]);
   const subagentNeedsPatch = process.argv[5] === "true";
   const quotaNeedsPatch = process.argv[6] === "true";
+  const retryNeedsPatch = process.argv[7] === "true";
   const piRoot = path.join(homeDir, ".pi");
 
   const rootBase = "/";
@@ -267,6 +284,7 @@ node -e '
   const packagePatches = [];
   if (subagentNeedsPatch) packagePatches.push("pi-subagent");
   if (quotaNeedsPatch) packagePatches.push("pi-quota");
+  if (retryNeedsPatch) packagePatches.push("pi-retry");
 
   const manifestPath = path.join(backupDir, "manifest.json");
   fs.writeFileSync(
@@ -275,7 +293,7 @@ node -e '
     { encoding: "utf-8", mode: 0o600 },
   );
   console.log(`✓ Pre-install manifest & snapshot saved to ${backupDir}`);
-' "$repo_root" "$agent_dir" "$home_dir" "$backup_dir" "$subagent_needs_patch" "$quota_needs_patch"
+' "$repo_root" "$agent_dir" "$home_dir" "$backup_dir" "$subagent_needs_patch" "$quota_needs_patch" "$retry_needs_patch"
 
 # Auto-rollback if any mutation step fails
 cleanup_on_error() {
