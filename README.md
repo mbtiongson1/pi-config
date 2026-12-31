@@ -123,6 +123,7 @@ by diffing agents, extensions, prompts, and bin.
 | `bin/install-codex-computer-use.sh` | Optional installer & health-check runner for Codex Computer Use on macOS |
 | `docs/codex-computer-use.md` | Guide for Codex Computer Use integration, doctor, and permissions |
 | `optional-packages.json` | List of *other* optional packages/extensions to prompt for installation |
+| [`optional/pi-openai-accounts/`](docs/pi-openai-accounts.md) | Opt-in OpenAI subscription slots for Pi 1.12.0; install with `bash bin/install-pi-openai-accounts.sh`. Not copied by the default setup. |
 
 ## What's NOT Committed (stays local)
 
