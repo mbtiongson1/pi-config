@@ -29,6 +29,18 @@ Finish each browser flow before starting the next. Check the browser's account/w
 
 After login, use `/model` and search for the provider ID, then select the desired model. If scoped models hide the new entries, update `/scoped-models` or use the full provider/model reference. `pi --list-models openai-account` lists the authenticated slots' models from a fresh process. You can also launch `pi --provider openai-account-2 --model <model-id>`. Send a short test prompt on each account to verify access.
 
+## Rename a signed-in account
+
+The first four slots start with the display names **Main**, **Shared**, **Favor**, and **Database**. After signing in, change a label from Pi:
+
+```text
+/openai-account-name 1 Main
+/openai-account-name 2 Team Shared
+/openai-account-name 2 --reset
+```
+
+The label updates in `/login` and alongside the slot's models in `/model`. The provider ID (such as `openai-account-1`) and its saved credentials do not change, so existing commands and model references keep working. Labels persist in `openai-account-names/` under the Pi agent directory and survive logout and reinstall. They are local UI labels, not OpenAI account names.
+
 ## Compatibility and troubleshooting
 
 - Tested against the Node.js distribution of **Pi 1.12.0**. The installer refuses other versions pending verification. Before upgrading, run the integration test against the new release and recheck the new native OpenAI Responses behavior. The extension uses the full-provider API and Pi AI's built-in provider catalog; it does not support older legacy-only hosts or guarantee compatibility with compiled binaries.
@@ -44,7 +56,7 @@ To clear the saved credentials, use `/logout openai-account-1` (repeat for each 
 bash bin/install-pi-openai-accounts.sh --uninstall
 ```
 
-Restart Pi or use `/reload`. The uninstall command removes only the installed extension file; it intentionally leaves `auth.json` untouched. You can use `/logout` without arguments to see stored provider entries. Remove any `PI_OPENAI_ACCOUNT_COUNT` export you added.
+Restart Pi or use `/reload`. The uninstall command removes only the installed extension file; it intentionally leaves `auth.json` untouched. You can use `/logout` without arguments to see stored provider entries. Remove any `PI_OPENAI_ACCOUNT_COUNT` export you added. If you don't want to keep your custom labels, delete `openai-account-names/` from the same agent directory.
 
 ## Maintainer test
 

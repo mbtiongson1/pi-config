@@ -15,9 +15,16 @@ test('Pi native OAuth login, persistence, refresh, Responses routing and logout 
   const load = (path) => import(pathToFileURL(join(dist, path)).href);
   const { loadExtensions } = await load('core/extensions/loader.js');
   const { ModelRuntime } = await load('core/model-runtime.js');
+  const { ModelRegistry } = await load('core/model-registry.js');
   const { InteractiveMode } = await load('modes/interactive/interactive-mode.js');
   const dir = await mkdtemp(join(process.env.TMPDIR || (process.platform === 'android' ? homedir() : tmpdir()), 'pi-openai-test-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
+  const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
+  process.env.PI_CODING_AGENT_DIR = dir;
+  t.after(() => {
+    if (previousAgentDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+    else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
+  });
   const authPath = join(dir, 'auth.json');
   const original = Object.fromEntries(['openai', 'openai-codex'].map((id) => [id, {
     type: 'oauth', access: `mock-${id}`, refresh: `mock-refresh-${id}`, expires: Date.now() + 3_600_000,
@@ -40,6 +47,7 @@ test('Pi native OAuth login, persistence, refresh, Responses routing and logout 
       id_token: 'mock-unused', scope: 'chatgpt.tokens.use.direct' });
   });
 
+  let rename;
   async function boot(count) {
     const previous = process.env.PI_OPENAI_ACCOUNT_COUNT;
     if (count === undefined) delete process.env.PI_OPENAI_ACCOUNT_COUNT;
@@ -49,6 +57,9 @@ test('Pi native OAuth login, persistence, refresh, Responses routing and logout 
       assert.deepEqual(loaded.errors, []);
       const runtime = await ModelRuntime.create({ authPath, modelsPath: null });
       for (const { provider } of loaded.runtime.pendingNativeProviderRegistrations) runtime.registerNativeProvider(provider);
+      loaded.runtime.registerNativeProvider = (provider) => runtime.registerNativeProvider(provider);
+      const handler = loaded.extensions[0].commands.get('openai-account-name').handler;
+      rename = (args) => handler(args, { modelRegistry: new ModelRegistry(runtime), ui: { notify() {} } });
       await runtime.refresh({ allowNetwork: false });
       return runtime;
     } finally {
@@ -61,6 +72,8 @@ test('Pi native OAuth login, persistence, refresh, Responses routing and logout 
   let runtime = await boot();
   const menu = InteractiveMode.prototype.getLoginProviderOptions.call(ui(runtime), 'oauth');
   assert.deepEqual(menu.filter((option) => ids.includes(option.id)).map((option) => option.id).sort(), ids);
+  await rename('1 Not signed in');
+  assert.equal(runtime.getProvider(ids[0]).name, 'OpenAI Main');
   for (const id of ids) {
     assert.deepEqual(await runtime.getAvailable(id), []);
     const before = await saved();
@@ -80,12 +93,23 @@ test('Pi native OAuth login, persistence, refresh, Responses routing and logout 
     assert.ok((await runtime.getAvailable(id)).length > 0);
   }
 
+  const beforeRename = await saved();
+  await rename('openai-account-1 My Main Account');
+  assert.equal(runtime.getProvider(ids[0]).name, 'OpenAI My Main Account');
+  assert.equal(runtime.getProvider(ids[1]).name, 'OpenAI Shared');
+  assert.match(runtime.getProvider(ids[0]).getModels()[0].label, /^My Main Account/);
+  assert.deepEqual(await saved(), beforeRename);
+
   // Fresh CLI process discovers models from disk; no live credentials or network.
   const output = execFileSync('pi', ['--agent-dir', dir, '-ne', '-e', extension, '--list-models', 'openai-account'], {
     env: { ...process.env, PI_OFFLINE: '1', PI_OPENAI_ACCOUNT_COUNT: '4' }, encoding: 'utf8',
   });
   for (const id of ids) assert.match(output, new RegExp(id));
   runtime = await boot();
+  assert.equal(runtime.getProvider(ids[0]).name, 'OpenAI My Main Account');
+  await rename('1 --reset');
+  assert.equal(runtime.getProvider(ids[0]).name, 'OpenAI Main');
+  assert.deepEqual(await saved(), beforeRename);
   const beforeRefresh = await saved();
   for (const [i, id] of ids.entries()) {
     const model = (await runtime.getAvailable(id)).find((m) => m.reasoning && (m.thinkingLevelMap?.low ?? 'low') !== null);
